@@ -1,0 +1,16 @@
+{
+  "name": "proximity-tutor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local, gamified Socratic calculus tutor that runs on the AI command-line tool a student already uses.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts --open",
+    "spike": "node scripts/spike.ts",
+    "compare:opencode": "node scripts/compare-opencode.ts",
+    "test": "node --test test/*.test.ts"
+  }
+}
