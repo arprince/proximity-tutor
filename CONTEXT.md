@@ -1,6 +1,6 @@
 # Project context and session log
 
-Everything needed to pick this work up in a new session. `CLAUDE.md` holds the coding rules and verified CLI behavior; this file holds the why, the history, and what's next. Last updated 2026-10-30.
+Everything needed to pick this work up in a new session. `CLAUDE.md` holds the coding rules and verified CLI behavior; this file holds the why, the history, and what's next. Last updated 2026-11-01.
 
 ## Who and what
 
@@ -58,7 +58,7 @@ Rubric: demonstration of progress 5 pts, rationale from course principles 3, suf
 **The app:** `~/dev/proximity-tutor/`.
 - Git is initialized with **no commits yet**; everything is untracked.
 - Learner data lives in `~/.proximity-tutor/tutor.db`; the AI tools run in `~/.proximity-tutor/workspace`.
-- Run it with `npm start` (opens the browser) or `node --disable-warning=ExperimentalWarning src/server.ts` (no new tab). It serves <http://localhost:4747> on 127.0.0.1 only. Server-side changes need a restart; `public/` changes need only a page refresh.
+- Run it with `npm start` (opens the browser) or `node --disable-warning=ExperimentalWarning src/server.ts` (no new tab). It serves <http://localhost:4747> on 127.0.0.1 only, from the built page in `dist/`. After changing `web/`, run `npm run build`, or use `npm run dev` for hot reloading.
 
 ## Proposal status
 
@@ -95,7 +95,7 @@ Proposal-stage decisions are #1–14 in the `PLAN-technology.md` decision log:
 - the name.
 
 Build-stage decisions (Oct 18–24):
-1. Zero dependencies, using Node 24 type stripping.
+1. Zero dependencies, using Node 24 type stripping. (Since Nov 1 this holds for the server only; see "Browser app rewrite".)
 2. Default Claude model is **Opus**.
 3. Codex CLI installed with permission (codex-cli 0.164.0, ChatGPT login). It works, but whether the user's plan makes it free is unknown; the user wasn't asked to reveal their plan.
 4. **Reward independent attempts instead of penalizing help.** Hints never cost XP.
@@ -179,7 +179,89 @@ Review problems get a single try with no hints. Discussion questions get Socrati
 
 There are no levels: the header shows only the XP total (TA decision, Oct 30).
 
-**Tests:** `npm test` runs 68 tests, all passing, with no model calls.
+**Tests:** `npm test` runs 74 server tests and 91 browser tests, all passing, with no model calls.
+
+## Code structure (Nov 1)
+
+The giant files were split with no behavior change: `public/app.ts` (1,154 lines) became a small entry module plus `public/ui/`; `src/tutor/tutor.ts` (818) became the `Tutor` class plus plain modules beside it; `public/styles.css` became `public/css/`; `src/store.ts` moved its types and schema into `src/store/`; `test/service.test.ts` became four test files plus `test/fixtures.ts`. Server and browser now share one set of types (`src/tutor/views.ts`), and AI tool checks are cached for 30 seconds instead of running on every page refresh. See the Layout section of `CLAUDE.md`.
+
+## Browser app rewrite (Nov 1)
+
+The hand-written `public/` UI was rewritten in `web/` as React 19, Vite 8, and TypeScript 7, styled with Tailwind 4 and shadcn/ui. shadcn/ui was picked over Mantine, Base UI, Chakra UI, and MUI because it has the most GitHub stars (127k, against MUI's 99k) and is the only one built on Tailwind. Features and copy are unchanged.
+
+- **Typing:** `tsconfig.base.json` is as strict as TypeScript gets, including `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`, and it now covers the server, scripts, and tests too, which had never been type-checked (127 errors, fixed with no behavior change). Dependencies are pinned to exact versions. `test/code-rules.test.ts` fails on `any`, `as unknown as`, `!`, `@ts-ignore`, and direct DOM edits, because there's no linter.
+- **Fixed by the rewrite:** a typed draft used to be wiped by Get hint; a failed send kept nothing. Drafts now survive both. KaTeX and Fira Sans are bundled, so the page no longer needs a CDN.
+- **Install story changed:** the server still has no runtime dependencies, but the page must be built once. `dist/` is gitignored, so a clone needs `npm install && npm run build`; a ZIP that includes `dist/` needs only `npm start`.
+- **Checked:** every move, in a real browser against the real server, on a throwaway profile with a fake `claude` CLI on the PATH, so no learner data or model quota was touched. Also dark mode, phone and tablet widths, and reduced motion. Not checked against a live model, since no prompt changed.
+
+## Idiomatic React rewrite (Nov 2)
+
+The user rejected the first version as a 1:1 translation that kept the hand-rolled mentality, and asked for a real rewrite. The `$`, `h`, and `addEventListener` they saw were in the old `public/` folder, which was deleted with their approval; its last committed version is in git. The bigger problem was real: `web/` still had the old architecture, a controller object (`createTutor`) outside React holding a copy of the server's data, with JSX on top.
+
+- **Now:** every screen is a URL (React Router 8), and server data lives in TanStack Query 5. The store, reducer, `Screen` union, busy lock, and `go()`/`openNext()` sequencing are gone. Both packages were approved by the user and are devDependencies.
+- **Better for the learner:** refresh and the back button work; a learner can leave a problem during a reply and return to it; the Add homework dialog stays open while the tutor reads, so a failed upload keeps the text and the file; a screen that can't load explains why and offers Try again.
+- **Server change:** one, `PAGE_PATH` in `src/server.ts`, so page URLs get `index.html`.
+- **Removed:** the hint countdown in the browser, which never showed with the wait at 0, and the "Pick a problem to keep going" screen, which nothing reaches now.
+- **Checked:** 74 server and 91 browser tests, plus a real browser against the real server on a throwaway profile with a fake `claude`: both homework flows, Transfer Checks, a due review, the goal star, the error page, restart, dark mode, phone and tablet widths, and reduced motion. Not checked against a live model; no prompt changed. Switching AI tools wasn't clicked, because only one tool was installed in the test setup.
+- **Backup:** the previous `web/` and `dist/` are in `/tmp/claude-1000/-home-cmd/f5650547-4025-4fbf-b2e4-ec09a952a2b4/scratchpad/backup/before-idiomatic-rewrite.tgz` until the machine clears its temp files.
+
+## Typing pass, explanation grading, confident errors, and homework bars (Nov 15)
+
+One pass over the whole tree, from `/simplify` aimed at weak typing, with four requests from the TA's feedback folded in.
+
+- **Typing.** Untyped values (model replies, CLI output, request bodies, database rows) are read once, at the boundary, into strict types; nothing past it needs a cast or a fallback.
+  - `src/narrow.ts` holds `parseJson` (the server's only `JSON.parse`), `isRecord`, `oneOf`, and `assertNever`. A code rule keeps `JSON.parse`/`.json()` out of everything else.
+  - Closed sets are `as const` lists, and their types come from the lists (`VERDICTS`, `PHASES`, `RUNNER_IDS`, `RATINGS`, `GOAL_IDS`, and so on), so a value read from JSON is checked against the same list the compiler uses.
+  - Stored events are a union, `ProblemEvent`, read by `readProblemEvent` with defaults for old rows. Unknown kinds are dropped.
+  - Each tutor prompt in `moves.ts` carries the reader for its own reply (`replies.ts`), so a hint is never read as a verdict.
+  - View fields that depended on each other became unions: `CheckSlot.status`, `ConfidenceView.start`/`end`, `GoalView`, `TranscriptEntry`, and `ProblemView.outcome` in place of `solvedIndependently`/`transferPassed`.
+  - Fields the page never read were removed (`hintUnlocksAt`, `transferStatement`, `ProblemView.xp`).
+  - Absence is `null`, not `undefined` or an optional field. The exceptions are React props with defaults and the store's patch argument.
+  - Counts in app code: `?:` 71 → 20, `| undefined` 41 → 2, casts 21 → 7, `JSON.parse` 11 → 1. `| null` rose (75 → 107) and `unknown` rose (14 → 42), because absence is now explicit and every reader takes `unknown`.
+- **Bugs this fixed.**
+  - An unknown runner id used to leave the server without a runner until restart. A failed switch used to leave the unavailable tool active.
+  - A plan without steps used to be saved and break every later turn.
+  - An off-list verdict like "Correct" used to be saved and scored as a miss.
+  - A confidence of 7 used to be accepted.
+  - A malformed upload or request body used to give a 500 instead of a 400.
+- **Explanations are graded in three parts** (M5-05: a single point total blends effort with achievement, "a validity failure"). The parts are a real try (2 XP), right math with no false statement (5), and reasoning that connects the ideas into why the method works (8). Each part needs the one before it.
+  - The learner sees the checklist under their explanation.
+  - An off-topic or blank answer (SOLO prestructural, M5-03) earns nothing and gets one more try (Sadler, M5-06), then the problem finishes either way.
+  - The wrap-up counts sound and connected explanations.
+- **Explanations only after a mistake, or on a passed Transfer Check** (TA request).
+  - A first-try solve finishes the problem and earns `firstTry` (15), equal to a full explanation. A mistake that's explained well catches up but never pays more, so a wrong answer on purpose gains nothing.
+  - A passed Transfer Check asks what carried over to the new problem (high-road transfer, M1-08).
+  - A shown solution is still explained back.
+- **Confident wrong answers** (TA request).
+  - When the learner marked "Certain" and the answer is wrong, the prompt tells the tutor to name the wrong step plainly, without the fix.
+  - A note under the reply says the feeling of certainty is what to check, as a strategy rather than a judgment (M1-08: calibration is fixed only by honest, timely feedback that contradicts the feeling of knowing; M5-06 and M1-10: task-level, controllable attributions).
+  - This reverses the Oct 30 "no calibration note after an answer" decision, but only for this case.
+- **Progress and XP bars** under the homework title. Progress counts finished list items (problems, Transfer Checks, Confidence Checks; a skipped starting check counts as finished). XP shows earned out of the most the homework can pay:
+  - 40 per problem;
+  - 65 per Transfer Check;
+  - 15 per review once it's opened;
+  - 10 for the Confidence Checks;
+  - 50 for the goal if one is set;
+  - 5 for the reflection.
+
+  The XP number counts up and pulses on a gain, and the bar eases along.
+- **Follow-up UI changes (same day, TA requests):**
+  - The progress and XP bars moved to a strip pinned to the bottom of the screen, as wide as the page content.
+  - The "doesn't look like homework" failure clears after 2.5 seconds, or as soon as the learner edits or closes the dialog.
+  - The starting Confidence Check no longer says "Saved".
+  - Next-step buttons say "Next" on Confidence Checks, and elsewhere "Next Question", "Go To Transfer Check", or "Go To Confidence Check".
+  - Confetti only for a reached goal and the wrap-up of a finished homework (no more confetti on first-try solves or check passes).
+  - The wrap-up is the last row of the homework list (★), lit up once everything is done.
+  - Explanation parts not earned show a red X.
+  - The bars are fixed to the very bottom of the screen, even on a short page.
+  - **Reflections are graded** by the tutor in three parts (2 XP each): something specific from this homework, a cause the learner controls (M1-10), and a plan for next time (Zimmerman's self-reflection phase, M1-08). The parts show before writing, which follows Sadler's "know the standard" (M5-06). A revision earns only the parts not earned before. "It went fine" now earns nothing, where any text used to earn 5.
+  - **Goals are presets only**, and the goal is the first list item, "G". The goal line above the list is gone. Written goals already saved still show, and are self-checked at wrap-up.
+  - "Skip for now" on the goal page is a button, not a link.
+  - The "Why won't it just tell me the answer?" text describes how things work now: explanations only after a mistake, the certainty note, and graded explanations and reflections.
+  - Reviews are list items marked **R**, placed where they come due, in place of the "Review" block above the list and the "comes back for review after N more problems" sentences.
+  - Test worksheet `~/Downloads/calc_3_practice.pdf` (easier calc_3, four problems ordered so a review of indefinite integrals comes due after problem 3), with its answer key `calc_3_practice_answer_key.pdf`.
+  - A finished problem no longer says "Solved with help" (no heading when help was used) or "That finishes the … problems, so their Transfer Check is open." (the next-step button says it).
+- **Checked:** typecheck, 81 server and 97 browser tests, and the build. The local database's event shapes were read (read-only) to make sure the new decoder keeps every real row. Not checked against a live model: the new explanation and certainty prompts are untested on real replies.
 
 ## Known issues and caveats
 
@@ -188,10 +270,10 @@ There are no levels: the header shows only the XP total (TA decision, Oct 30).
   - the terse prompts;
   - the "Correct only" marker;
   - one-explanation-then-move-on;
-  - the hint countdown on a fresh problem;
   - round 4's extraction (question types, `gradable`, the not-homework notice).
 
   All are covered by unit tests. Round 4's GUI was checked in the browser on a seeded test profile with no AI tool reachable. The user's problem 1 is waiting at the explain step.
+- **Reviews aren't leak-guarded.** A missed review relies on its prompt alone not to state the answer; homework and Transfer Check replies go through the guard. Worth closing, since solutions should come only from Show Solution.
 - **Old reviews dropped.** Round 4 drops the old day-based `reviews` table from existing databases on startup.
 - **Session-start instructions stick.** Claude Code sessions keep the system prompt from their first turn, so `TUTOR_SYSTEM` changes reach only new problems. Per-turn text in the message reaches all of them (see `CLAUDE.md`).
 - **Terms check (plan §11).** Before distributing to classmates, re-check Anthropic's and OpenAI's terms on automated use of subscription CLIs.
@@ -210,6 +292,9 @@ There are no levels: the header shows only the XP total (TA decision, Oct 30).
    - `List Transfer Checks as TC items after each question type, and lead the wrap-up with XP earned`
    - `Add Confidence Checks before and after each homework, hide skill percentages, and drop XP levels`
    - `Add a one-minute hint wait, loading indicators, gap-targeted hints without questions, and Show Solution walkthroughs`
+   - `Split the largest files into focused modules`
+   - `Rewrite the browser app in React with React Router, TanStack Query, Tailwind, and shadcn/ui, and type-check everything strictly`
+   - `Read untyped values once at each boundary, grade explanations in three parts, ask for them only after a mistake or a passed Transfer Check, flag sure-but-wrong answers, and add progress and XP bars`
 
    Or squash them into one.
 2. **Milestone 1 video (Nov 2, 9am, at most 10 minutes).** Show:

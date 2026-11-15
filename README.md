@@ -4,11 +4,15 @@ A local, gamified Socratic calculus tutor. It runs on the AI command-line tool a
 
 ## Run it
 
-Requires Node.js 24 or newer (TypeScript runs directly; there is nothing to install) and at least one of [Claude Code](https://claude.com/claude-code) (logged in), [opencode](https://opencode.ai), or Codex (logged in).
+Requires Node.js 24 or newer and at least one of [Claude Code](https://claude.com/claude-code) (logged in), [opencode](https://opencode.ai), or Codex (logged in).
 
 ```sh
+npm install      # first time only, from a clone
+npm run build    # first time only, from a clone
 npm start        # opens http://localhost:4747 in your browser
 ```
+
+A copy that already includes `dist/` needs only `npm start`: the server has no dependencies, and the page is already built.
 
 Add homework by pasting problems or uploading a PDF or photo. The tutor sorts it into question types, which become your skills. Set a goal for it, then work each problem:
 
@@ -29,7 +33,9 @@ Learner data stays on your machine in `~/.proximity-tutor/` (override with `PROX
 ## Development
 
 ```sh
-npm test                       # unit tests, no model calls
+npm run dev                    # server plus Vite with hot reload
+npm run typecheck              # strict type checks, server and browser
+npm test                       # server and browser tests, no model calls
 npm run spike                  # three-turn tutoring check on every installed CLI
 npm run spike -- --runners claude --claude-model haiku
 npm run compare:opencode       # rank the free OpenCode models on the same check

@@ -8,21 +8,30 @@ export const TUTOR_SYSTEM = `You are Proximity Tutor, a Socratic tutor for colle
 - Comment on the student's reasoning, never on their ability.
 - Write math in LaTeX between \\( and \\).`;
 
-// OpenAI's strict structured outputs (used by Codex) require every property to be listed in
-// `required`, so optional fields are expressed as nullable instead.
-export const REPLY_SCHEMA = {
-  type: "object",
-  properties: {
-    tutor_message: { type: "string" },
-    step_verdict: { type: "string", enum: ["correct", "partial", "incorrect", "no_attempt"] },
-    misconception: { type: ["string", "null"] },
-  },
-  required: ["tutor_message", "step_verdict", "misconception"],
-  additionalProperties: false,
+import type { JsonSchema } from "../runners/types.ts";
+import { VERDICTS } from "./policy.ts";
+
+/**
+ * A JSON Schema object. OpenAI's strict structured outputs (used by Codex) require every
+ * property to be listed in `required`, so optional fields are expressed as nullable instead.
+ */
+export type ObjectSchema = {
+  type: "object";
+  properties: Record<string, JsonSchema>;
+  required: string[];
+  additionalProperties: false;
 };
 
-export interface TutorReply {
-  tutor_message: string;
-  step_verdict: "correct" | "partial" | "incorrect" | "no_attempt";
-  misconception: string | null;
-}
+export const object = (properties: Record<string, JsonSchema>): ObjectSchema => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+/** The reply to an answer; `readVerdict` in replies.ts reads it. */
+export const REPLY_SCHEMA = object({
+  tutor_message: { type: "string" },
+  step_verdict: { type: "string", enum: VERDICTS },
+  misconception: { type: ["string", "null"] },
+});

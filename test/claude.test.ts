@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { TurnRequest } from "../src/runners/types.ts";
+import { must } from "./fixtures.ts";
 import { claudeArgs, parseClaudeOutput } from "../src/runners/claude.ts";
 
-const base = { system: "Be Socratic.", message: "Help with problem 1" };
+const base: TurnRequest = { sessionId: null, system: "Be Socratic.", message: "Help with problem 1", files: [], schema: null };
 
 test("a new session isolates the learner's setup and disables tools", () => {
   const args = claudeArgs(base, { model: "haiku", sessionId: "s-1", resume: false });
@@ -22,7 +24,7 @@ test("a later turn resumes the session", () => {
 test("uploads enable only the Read tool and are named in the prompt", () => {
   const args = claudeArgs({ ...base, files: ["/w/uploads/hw.pdf"] }, { model: "haiku", sessionId: "s", resume: false });
   assert.equal(args[args.indexOf("--tools") + 1], "Read");
-  assert.match(args[args.indexOf("-p") + 1], /\/w\/uploads\/hw\.pdf/);
+  assert.match(must(args[args.indexOf("-p") + 1]), /\/w\/uploads\/hw\.pdf/);
 });
 
 test("a schema is passed as JSON", () => {
@@ -36,6 +38,7 @@ test("parses the result, structured output, and session id", () => {
     result: "{}", structured_output: { step_verdict: "incorrect" }, total_cost_usd: 0.0004,
   }));
   assert.deepEqual(out, { sessionId: "s-1", text: "{}", data: { step_verdict: "incorrect" }, costUsd: 0.0004 });
+  assert.throws(() => parseClaudeOutput(JSON.stringify({ type: "result", subtype: "success", result: "{}" })), /no session id/, "a reply without its session can't be continued");
 });
 
 test("an error result throws", () => {

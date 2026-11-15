@@ -14,9 +14,8 @@ export const DEFAULTS = {
     agent: "plan",
     // Free OpenCode models rotate, so the runner takes the first of these that is on offer.
     // Ranked by `npm run compare:opencode` on 2026-10-24: protocol adherence, then speed.
-    preferredModels: ["opencode/beam-free", "opencode/nemotron-3.5-super-vl-free", "opencode/deepseek-v4.1-flash-free"],
+    preferredModels: ["opencode/beam-free", "opencode/nemotron-3.5-super-vl-free", "opencode/deepseek-v4.1-flash-free"] as const,
     /** Free models that read an attached PDF in the same comparison. */
-    fileReadingModels: ["opencode/beam-free", "opencode/nemotron-3.5-super-vl-free", "opencode/nemotron-3-ultra-free"],
+    fileReadingModels: ["opencode/beam-free", "opencode/nemotron-3.5-super-vl-free", "opencode/nemotron-3-ultra-free"] as readonly string[],
   },
-  codex: { model: undefined as string | undefined },
 };

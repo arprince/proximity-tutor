@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeTextPdf } from "../src/fixtures/pdf.ts";
+import { must } from "./fixtures.ts";
 import { extractJson } from "../src/runners/json.ts";
 import { detect } from "../src/runners/process.ts";
 
@@ -21,7 +22,7 @@ test("extracts JSON from bare text, prose, and code fences", () => {
 test("the PDF's cross-reference offsets point at its objects", () => {
   const pdf = makeTextPdf(["f(x) = 3x^2"]);
   assert.ok(pdf.startsWith("%PDF-1.4"));
-  const startxref = Number(pdf.match(/startxref\n(\d+)/)![1]);
+  const startxref = Number(must(pdf.match(/startxref\n(\d+)/)?.[1]));
   assert.equal(pdf.slice(startxref, startxref + 4), "xref");
   const offsets = [...pdf.matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
   offsets.forEach((offset, i) => assert.ok(pdf.startsWith(`${i + 1} 0 obj`, offset), `object ${i + 1}`));

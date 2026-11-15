@@ -6,14 +6,23 @@
 // Check counts as a review of its type. Reviews come due only between homework problems, so a
 // finished homework has no closing round: the Transfer Checks already close each type.
 
-/** Problems of other types finished before a type comes back, by how many of its reviews went well. */
-export const REVIEW_GAPS = [2, 4, 8];
+import { oneOf } from "../narrow.ts";
 
-export function reviewGap(step: number): number {
-  return REVIEW_GAPS[Math.min(step, REVIEW_GAPS.length - 1)];
+/** Problems of other types finished before a type comes back, by how many of its reviews went well. */
+export const REVIEW_GAPS = [2, 4, 8] as const;
+export const REVIEW_STEPS = [0, 1, 2] as const;
+/** An index into REVIEW_GAPS. */
+export type ReviewStep = (typeof REVIEW_STEPS)[number];
+
+export const readReviewStep = (value: unknown): ReviewStep => oneOf(value, REVIEW_STEPS) ?? 0;
+
+export function reviewGap(step: ReviewStep): number {
+  return REVIEW_GAPS[step];
 }
 
+const STEP_UP: Record<ReviewStep, ReviewStep> = { 0: 1, 1: 2, 2: 2 };
+
 /** Up a step after a correct review, back to the shortest gap after a miss. */
-export function nextStep(step: number, correct: boolean): number {
-  return correct ? Math.min(step + 1, REVIEW_GAPS.length - 1) : 0;
+export function nextStep(step: ReviewStep, correct: boolean): ReviewStep {
+  return correct ? STEP_UP[step] : 0;
 }

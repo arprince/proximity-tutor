@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { must } from "./fixtures.ts";
 import { DEFAULT_BKT, evidenceWeight, HELPED_WEIGHTS, MASTERED, masteryPercent, updateMastery } from "../src/tutor/bkt.ts";
 import { findLeak, normalizeMath } from "../src/tutor/leak.ts";
 import { apply, HINT_WAIT_MS, hintAvailable, initialState, MAX_HINT_LEVEL, revealAvailable } from "../src/tutor/policy.ts";
-import type { ProblemState, TutorEvent } from "../src/tutor/policy.ts";
+import type { ProblemState, SoloLevel, TutorEvent } from "../src/tutor/policy.ts";
+import type { Problem } from "../src/store.ts";
+import { criteriaMet } from "../src/tutor/explanation.ts";
+import type { ExplanationGrade } from "../src/tutor/explanation.ts";
 import { XP, xpFor } from "../src/tutor/xp.ts";
 
 const run = (events: TutorEvent[], state: ProblemState = initialState()) => events.reduce(apply, state);
@@ -39,28 +43,57 @@ test("a missed review or Transfer Check offers its solution, but only on request
   assert.equal(revealAvailable(apply(initialState("check"), { kind: "transfer", verdict: "correct" })), false);
 });
 
-test("solving without hints counts as independent; one explanation of any quality finishes the problem", () => {
-  const solved = run([{ kind: "attempt", verdict: "partial" }, { kind: "attempt", verdict: "correct" }]);
-  assert.equal(solved.phase, "explain");
-  assert.equal(solved.solvedIndependently, true);
-  assert.equal(apply(solved, { kind: "explanation", soloLevel: 1 }).phase, "done", "the prompt doesn't come back");
-  assert.equal(apply(solved, { kind: "explanation", soloLevel: 4 }).phase, "done", "transfer comes later, as a Transfer Check");
+const grade = (level: SoloLevel, engaged = true, error: string | null = null): ExplanationGrade => ({ engaged, error, level });
+
+test("only a mistake asks for an explanation: a first-try solve is done", () => {
+  const firstTry = run([{ kind: "attempt", verdict: "partial" }, { kind: "attempt", verdict: "correct" }]);
+  assert.deepEqual([firstTry.phase, firstTry.solvedIndependently], ["done", true], "unfinished work that's right so far isn't a mistake");
+  const fixed = run([{ kind: "attempt", verdict: "incorrect" }, { kind: "attempt", verdict: "correct" }]);
+  assert.deepEqual([fixed.phase, fixed.solvedIndependently, fixed.misses], ["explain", true, 1]);
+});
+
+test("one real explanation finishes the problem; an off-topic one gets one more try", () => {
+  const solved = run([{ kind: "attempt", verdict: "incorrect" }, { kind: "attempt", verdict: "correct" }]);
+  assert.equal(apply(solved, { kind: "explanation", grade: grade(1) }).phase, "done", "the prompt doesn't come back after a real try");
+  assert.equal(apply(solved, { kind: "explanation", grade: grade(4) }).phase, "done", "transfer comes later, as a Transfer Check");
+  const offTopic = apply(solved, { kind: "explanation", grade: grade(1, false) });
+  assert.deepEqual([offTopic.phase, offTopic.explainTries], ["explain", 1], "nothing was explained yet");
+  assert.equal(apply(offTopic, { kind: "explanation", grade: grade(1, false) }).phase, "done", "but only once");
   assert.equal(apply(solved, { kind: "skipExplanation" }).phase, "done", "the explanation is optional");
   assert.equal(xpFor(solved, { kind: "skipExplanation" }), 0, "but skipping earns nothing");
+});
+
+test("an explanation earns for taking part, more for right math, and most for connected reasoning", () => {
+  const solved = run([{ kind: "attempt", verdict: "incorrect" }, { kind: "attempt", verdict: "correct" }]);
+  const xp = (g: ExplanationGrade) => xpFor(solved, { kind: "explanation", grade: g });
+  assert.equal(xp(grade(1, false)), 0, "an off-topic answer earns nothing");
+  assert.equal(xp(grade(1)), XP.explanation.engaged, "a real try with no correct idea earns only for taking part");
+  assert.equal(xp(grade(4, true, "x^2 + h^2")), XP.explanation.engaged, "a false statement earns nothing for math or reasoning");
+  assert.equal(xp(grade(3)), XP.explanation.engaged + XP.explanation.sound, "correct ideas that don't connect");
+  assert.equal(xp(grade(4)), XP.explanation.engaged + XP.explanation.sound + XP.explanation.connected);
+  assert.ok(XP.explanation.engaged < XP.explanation.sound && XP.explanation.sound < XP.explanation.connected, "understanding pays the most");
+  assert.deepEqual(criteriaMet(grade(4, false)), { engaged: false, sound: false, connected: false }, "each part builds on the one before");
+});
+
+test("a deliberate mistake never pays: a first-try solve earns what an explained mistake can", () => {
+  const fresh = initialState();
+  const missed = run([{ kind: "attempt", verdict: "incorrect" }]);
+  const best = XP.explanation.engaged + XP.explanation.sound + XP.explanation.connected;
+  assert.equal(xpFor(fresh, { kind: "attempt", verdict: "correct" }), XP.solvedIndependently + XP.firstTry);
+  assert.equal(xpFor(missed, { kind: "attempt", verdict: "correct" }), XP.solvedIndependently);
+  assert.equal(XP.firstTry, best);
 });
 
 test("XP comes only from correct answers, more without hints, and never penalizes hints", () => {
   const fresh = initialState();
   assert.equal(xpFor(fresh, { kind: "attempt", verdict: "incorrect" }), 0, "a wrong answer earns nothing");
   assert.equal(xpFor(fresh, { kind: "attempt", verdict: "partial" }), 0, "nor does an unfinished one");
-  assert.equal(xpFor(fresh, { kind: "attempt", verdict: "correct" }), XP.solvedIndependently);
+  assert.equal(xpFor(fresh, { kind: "attempt", verdict: "correct" }), XP.solvedIndependently + XP.firstTry);
   const hinted = run([{ kind: "attempt", verdict: "incorrect" }, { kind: "hint" }]);
   assert.equal(xpFor(hinted, { kind: "attempt", verdict: "correct" }), XP.solvedWithHints);
   assert.ok(XP.solvedWithHints > 0 && XP.solvedWithHints < XP.solvedIndependently);
   assert.equal(xpFor(fresh, { kind: "hint" }), 0);
   assert.equal(xpFor(fresh, { kind: "attempt", verdict: "no_attempt" }), 0);
-  assert.ok(xpFor(fresh, { kind: "explanation", soloLevel: 1 }) > 0, "answering earns XP");
-  assert.ok(xpFor(fresh, { kind: "explanation", soloLevel: 4 }) > xpFor(fresh, { kind: "explanation", soloLevel: 2 }));
 });
 
 test("BKT mastery rises with unassisted successes and falls with errors", () => {
@@ -78,10 +111,10 @@ test("help still raises mastery, by less the more help it took, and a miss while
   assert.equal(updateMastery(0.3, true, 0.5), 0.3 + 0.5 * (full - 0.3));
   assert.equal(evidenceWeight(initialState(), false), 1, "the first unhinted try counts in full");
   const afterTry = run([{ kind: "attempt", verdict: "incorrect" }]);
-  assert.equal(evidenceWeight(afterTry, true), HELPED_WEIGHTS[0]);
+  assert.equal(evidenceWeight(afterTry, true), must(HELPED_WEIGHTS[0]));
   const hinted = run([{ kind: "hint" }, { kind: "hint" }], afterTry);
-  assert.equal(evidenceWeight(hinted, true), HELPED_WEIGHTS[2]);
-  assert.ok(HELPED_WEIGHTS[2] < HELPED_WEIGHTS[0] && HELPED_WEIGHTS[2] > 0);
+  assert.equal(evidenceWeight(hinted, true), must(HELPED_WEIGHTS[2]));
+  assert.ok(must(HELPED_WEIGHTS[2]) < must(HELPED_WEIGHTS[0]) && must(HELPED_WEIGHTS[2]) > 0);
   assert.equal(evidenceWeight(hinted, false), 0);
   assert.equal(evidenceWeight(initialState("review"), false), 1, "a review counts in full");
 });
@@ -106,9 +139,9 @@ test("the leak guard flags unreached results but not what the learner already wr
   const secrets = ["6x + 2", "3x^2 + 6xh + 3h^2"];
   assert.equal(findLeak("So the derivative is \\(6x+2\\).", secrets), "6x + 2");
   assert.equal(findLeak("Expand it: 3x² + 6xh + 3h².", secrets), "3x^2 + 6xh + 3h^2");
-  assert.equal(findLeak("What do you get when you expand (x+h)(x+h)?", secrets), undefined);
-  assert.equal(findLeak("Yes, 6x + 2 is right.", secrets, "I got 6x+2"), undefined);
-  assert.equal(findLeak("x", ["x"]), undefined, "trivial secrets are ignored");
+  assert.equal(findLeak("What do you get when you expand (x+h)(x+h)?", secrets), null);
+  assert.equal(findLeak("Yes, 6x + 2 is right.", secrets, "I got 6x+2"), null);
+  assert.equal(findLeak("x", ["x"]), null, "trivial secrets are ignored");
 });
 
 // ---------- Transfer, review, calibration, scheduling ----------
@@ -116,7 +149,8 @@ test("the leak guard flags unreached results but not what the learner already wr
 import { calibrationSummary, judgeCall, judgeSkillCall, SKILL_CALL_NOTES } from "../src/tutor/calibration.ts";
 import { MAX_TRANSFER_TRIES, skipTransferAvailable } from "../src/tutor/policy.ts";
 import { nextStep, REVIEW_GAPS, reviewGap } from "../src/tutor/spacing.ts";
-import { GOALS, goalKind } from "../src/tutor/goals.ts";
+import { GOAL_IDS } from "../src/store/records.ts";
+import { readGoalKind } from "../src/tutor/goals.ts";
 
 /** A Transfer Check opens straight onto its new problem. */
 const atTransfer = () => initialState("check");
@@ -124,7 +158,8 @@ const atTransfer = () => initialState("check");
 test("the transfer check closes on an unassisted solve, or after the last variant", () => {
   assert.deepEqual(
     [apply(atTransfer(), { kind: "transfer", verdict: "correct" })].map((s) => [s.phase, s.transferPassed]),
-    [["done", true]],
+    [["explain", true]],
+    "a pass is explained: what carried over to the new problem",
   );
   let s = atTransfer();
   for (let i = 1; i < MAX_TRANSFER_TRIES; i++) {
@@ -164,7 +199,7 @@ test("confidence calls compare how sure the learner felt with how the work turne
   assert.equal(judgeCall(1, "partial"), "underconfident", "error-free partial work counts as right so far");
   assert.equal(judgeCall(2, "incorrect"), "calibrated");
   assert.equal(judgeCall(3, "correct"), "calibrated");
-  assert.equal(judgeCall(undefined, "correct"), null);
+  assert.equal(judgeCall(null, "correct"), null);
   assert.equal(judgeCall(3, "no_attempt"), null);
   assert.deepEqual(calibrationSummary(["calibrated", "overconfident", null, "calibrated"]), { calibrated: 2, total: 3 });
   assert.equal(judgeSkillCall(3, "weak"), "overconfident");
@@ -177,16 +212,17 @@ test("confidence calls compare how sure the learner felt with how the work turne
 test("in-session reviews space out after each success and come back sooner after a miss", () => {
   assert.equal(reviewGap(0), REVIEW_GAPS[0]);
   assert.ok(reviewGap(nextStep(0, true)) > reviewGap(0));
-  const last = REVIEW_GAPS.length - 1;
-  assert.equal(nextStep(last, true), last, "the longest gap repeats");
-  assert.equal(nextStep(last, false), 0);
+  assert.equal(nextStep(2, true), 2, "the longest gap repeats");
+  assert.equal(nextStep(2, false), 0);
+  assert.equal(reviewGap(2), REVIEW_GAPS.at(-1));
 });
 
 test("goals saved as text before presets were tracked are still recognized", () => {
-  assert.equal(goalKind("Solve at least one problem without hints", null), "solo");
-  assert.equal(goalKind("Get through it", null), "custom");
-  assert.equal(goalKind(null, null), null);
-  assert.equal(new Set(GOALS.map((g) => g.id)).size, GOALS.length);
+  assert.equal(readGoalKind("Solve at least one problem without hints", null), "solo");
+  assert.equal(readGoalKind("Get through it", null), "custom");
+  assert.equal(readGoalKind("Finish every problem", "retired-goal"), "finish", "an id no longer offered falls back to the text");
+  assert.equal(readGoalKind("Anything", "solo"), "solo");
+  assert.equal(new Set(GOAL_IDS).size, GOAL_IDS.length);
 });
 
 import * as moves from "../src/tutor/moves.ts";
@@ -196,32 +232,48 @@ import { TUTOR_SYSTEM } from "../src/tutor/prompt.ts";
 // every resume, so anything that changes per turn must travel in the message.
 test("every tutoring move keeps the same system prompt and carries its own context in the message", () => {
   const plan = { final_answer: "6x + 2", steps: [{ description: "expand", result: "3x^2 + 6xh" }], misconceptions: [] };
-  const problem = { id: "p", assignmentId: "a", position: 1, kind: "homework" as const, statement: "Differentiate 3x^2 + 2x.", skill: "rules" as const,
-    plan, state: initialState(), sessionId: "s", openedAt: null, twin: null, sourceProblemId: null };
+  const problem: Problem = { id: "p", assignmentId: "a", position: 1, kind: "homework", statement: "Differentiate 3x^2 + 2x.", skill: "rules",
+    plan, state: initialState(), sessionId: "s", openedAt: null, twin: null };
   const twin = { statement: "Differentiate 4x^2 + x.", plan: { ...plan, final_answer: "8x + 1" } };
   const requests = [
-    moves.evaluateRequest(problem, "work"),
-    moves.hintRequest(problem, 2),
-    moves.revealRequest(problem),
-    moves.explainRequest(problem, "because"),
-    moves.transferEvaluateRequest(problem, twin, "8x + 1"),
-    moves.reviewEvaluateRequest(problem, "work"),
+    moves.evaluateRequest(problem, "work", null),
+    moves.hintRequest(problem, 2, []),
+    moves.revealRequest(problem, true),
+    moves.explainRequest(problem, "because", { lastTry: false, transfer: false }),
+    moves.transferEvaluateRequest(problem, twin, "8x + 1", null),
+    moves.reviewEvaluateRequest(problem, "work", null),
     moves.leakRepairRequest(problem, "6x + 2", moves.MESSAGE_SCHEMA),
-  ];
+  ].map((t) => t.request);
   for (const req of requests) {
     assert.equal(req.system, TUTOR_SYSTEM);
     assert.equal(req.sessionId, "s");
     assert.match(req.message, /\[This turn\]/);
   }
-  assert.match(requests[1].message, /State the rule or fact that fills the gap/);
-  assert.match(requests[1].message, /specific knowledge the student's work shows they are missing/, "a hint starts from what the student lacks");
-  assert.match(requests[1].message, /don't ask any questions/);
-  assert.equal(requests[1].schema, moves.HINT_SCHEMA);
-  assert.deepEqual(Object.keys((moves.HINT_SCHEMA as { properties: object }).properties), ["gap", "tutor_message"], "the diagnosis comes before the hint");
-  assert.match(requests[2].message, /Watch out:/, "the solution names the usual mistake");
-  assert.match(requests[2].message, /Key idea:/, "and the idea behind the method");
-  assert.match(requests[2].message, /tersely/, "in the same compact style as everything else");
-  assert.match(requests[3].message, /4 = ideas connected/);
-  assert.match(requests[4].message, /4x\^2 \+ x/, "the transfer problem is in the message");
-  assert.match(requests[4].message, /8x \+ 1/, "with its private solution");
+  assert.match(must(requests[1]).message, /State the rule or fact that fills the gap/);
+  assert.match(must(requests[1]).message, /specific knowledge the student's work shows they are missing/, "a hint starts from what the student lacks");
+  assert.match(must(requests[1]).message, /don't ask any questions/);
+  assert.equal(must(requests[1]).schema, moves.HINT_SCHEMA);
+  assert.deepEqual(Object.keys(moves.HINT_SCHEMA.properties), ["gap", "tutor_message"], "the diagnosis comes before the hint");
+  assert.match(must(requests[2]).message, /Watch out:/, "the solution names the usual mistake");
+  assert.match(must(requests[2]).message, /Key idea:/, "and the idea behind the method");
+  assert.match(must(requests[2]).message, /tersely/, "in the same compact style as everything else");
+  assert.match(must(requests[3]).message, /4 = ideas connected/);
+  assert.match(must(requests[3]).message, /engaged: true for a genuine attempt/, "taking part is graded apart from the math");
+  assert.match(must(requests[3]).message, /one more try/, "an off-topic first try is told what to address");
+  assert.deepEqual(Object.keys(moves.EXPLAIN_SCHEMA.properties), ["assessment", "engaged", "error", "score", "tutor_message"], "the reasoning comes before every grade");
+  assert.doesNotMatch(must(requests[0]).message, /certain/, "an unrated answer isn't treated as a sure one");
+  assert.match(moves.evaluateRequest(problem, "work", 3).request.message, /marked this answer as certain/, "a sure answer that's wrong is contradicted plainly");
+  assert.match(must(requests[4]).message, /4x\^2 \+ x/, "the transfer problem is in the message");
+  assert.match(must(requests[4]).message, /8x \+ 1/, "with its private solution");
+});
+
+import { xpRules } from "../src/tutor/xp.ts";
+
+test("How XP works shows what the tutor actually pays", () => {
+  const rows = xpRules().flatMap((s) => s.rules);
+  const pays = (action: string) => must(rows.find((r) => r.action === action)).xp;
+  assert.equal(pays("Right on the first try, with no hints"), xpFor(initialState(), { kind: "attempt", verdict: "correct" }));
+  assert.equal(pays("Passing a Transfer Check, which has no hints"), XP.transferSolved);
+  assert.equal(pays("Says why the method works"), XP.explanation.connected);
+  assert.ok(rows.every((r) => r.xp > 0), "only things that earn XP are listed");
 });

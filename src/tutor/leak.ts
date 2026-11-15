@@ -19,13 +19,13 @@ const MIN_SECRET_LENGTH = 3;
 
 /**
  * Returns the first secret the message gives away, ignoring any the learner has already
- * written themselves, or undefined if the message is clean.
+ * written themselves, or null if the message is clean.
  */
-export function findLeak(message: string, secrets: string[], learnerText = ""): string | undefined {
+export function findLeak(message: string, secrets: readonly string[], learnerText = ""): string | null {
   const said = normalizeMath(message);
   const known = normalizeMath(learnerText);
   return secrets.find((secret) => {
     const s = normalizeMath(secret);
     return s.length >= MIN_SECRET_LENGTH && said.includes(s) && !known.includes(s);
-  });
+  }) ?? null;
 }

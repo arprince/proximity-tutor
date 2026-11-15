@@ -7,6 +7,6 @@ export const JSON_REPAIR =
 export async function withJsonRetry(send: (req: TurnRequest) => Promise<TurnResult>, req: TurnRequest): Promise<TurnResult> {
   const first = await send(req);
   if (!req.schema || first.data !== undefined) return first;
-  const second = await send({ sessionId: first.sessionId, system: req.system, schema: req.schema, message: JSON_REPAIR });
+  const second = await send({ sessionId: first.sessionId, system: req.system, message: JSON_REPAIR, files: [], schema: req.schema });
   return { ...second, durationMs: first.durationMs + second.durationMs, retried: true };
 }

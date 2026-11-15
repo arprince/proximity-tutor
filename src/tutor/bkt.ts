@@ -3,7 +3,7 @@
 // still moves a skill forward a little and never costs anything (M1-05). Skills are named by
 // the tutor when it reads each homework, so they match the learner's actual problems.
 
-import type { ProblemState } from "./policy.ts";
+import type { HintsUsed, ProblemState } from "./policy.ts";
 
 export interface BktParams {
   pInit: number;
@@ -16,7 +16,7 @@ export const DEFAULT_BKT: BktParams = { pInit: 0.2, pLearn: 0.15, pSlip: 0.1, pG
 /** The probability at which a skill counts as mastered, shown as 100%. */
 export const MASTERED = 0.95;
 /** How much a correct homework answer counts once help was given, by hints used (0 = the tutor's feedback only). */
-export const HELPED_WEIGHTS = [0.6, 0.5, 0.4, 0.3];
+export const HELPED_WEIGHTS: Record<HintsUsed, number> = { 0: 0.6, 1: 0.5, 2: 0.4, 3: 0.3 };
 
 /**
  * Posterior probability the skill is known after one observation, then the chance of learning on
@@ -37,7 +37,7 @@ export function updateMastery(pKnown: number, correct: boolean, weight = 1, p: B
  */
 export function evidenceWeight(state: ProblemState, correct: boolean): number {
   if (state.kind === "review" || (state.attempts === 0 && state.hintLevel === 0)) return 1;
-  return correct ? HELPED_WEIGHTS[Math.min(state.hintLevel, HELPED_WEIGHTS.length - 1)] : 0;
+  return correct ? HELPED_WEIGHTS[state.hintLevel] : 0;
 }
 
 /** Progress from a fresh start to mastered, as a whole percent; every score is an estimate. */

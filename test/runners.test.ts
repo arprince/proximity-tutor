@@ -1,21 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { codexArgs, parseCodexEvents } from "../src/runners/codex.ts";
+import { must } from "./fixtures.ts";
 import { JSON_REPAIR, withJsonRetry } from "../src/runners/retry.ts";
 import type { TurnRequest, TurnResult } from "../src/runners/types.ts";
 
-const base = { system: "Be Socratic.", message: "Help with problem 1" };
+const base: TurnRequest = { sessionId: null, system: "Be Socratic.", message: "Help with problem 1", files: [], schema: null };
+/** A reply with no JSON in it. */
+const noJson: TurnResult = { sessionId: "s", text: "", data: undefined, durationMs: 1, costUsd: null, retried: false };
 
 test("a reply that isn't JSON gets one retry in the same session", async () => {
   const sent: TurnRequest[] = [];
   const replies: TurnResult[] = [
-    { sessionId: "s-1", text: "Sure, here you go", durationMs: 100 },
-    { sessionId: "s-1", text: '{"step_verdict":"correct"}', data: { step_verdict: "correct" }, durationMs: 50 },
+    { ...noJson, sessionId: "s-1", text: "Sure, here you go", durationMs: 100 },
+    { ...noJson, sessionId: "s-1", text: '{"step_verdict":"correct"}', data: { step_verdict: "correct" }, durationMs: 50 },
   ];
-  const result = await withJsonRetry(async (req) => { sent.push(req); return replies[sent.length - 1]; }, { ...base, schema: { type: "object" } });
+  const result = await withJsonRetry(async (req) => { sent.push(req); return must(replies[sent.length - 1]); }, { ...base, schema: { type: "object" } });
   assert.equal(sent.length, 2);
-  assert.equal(sent[1].sessionId, "s-1");
-  assert.equal(sent[1].message, JSON_REPAIR);
+  assert.equal(must(sent[1]).sessionId, "s-1");
+  assert.equal(must(sent[1]).message, JSON_REPAIR);
   assert.deepEqual(result.data, { step_verdict: "correct" });
   assert.equal(result.durationMs, 150);
   assert.equal(result.retried, true);
@@ -23,11 +26,11 @@ test("a reply that isn't JSON gets one retry in the same session", async () => {
 
 test("no retry when the reply parsed or no schema was asked for", async () => {
   let calls = 0;
-  const send = async (): Promise<TurnResult> => { calls++; return { sessionId: "s", text: "hi", durationMs: 1 }; };
+  const send = async (): Promise<TurnResult> => { calls++; return { ...noJson, text: "hi" }; };
   await withJsonRetry(send, base);
   assert.equal(calls, 1);
   calls = 0;
-  await withJsonRetry(async () => { calls++; return { sessionId: "s", text: "{}", data: {}, durationMs: 1 }; }, { ...base, schema: {} });
+  await withJsonRetry(async () => { calls++; return { ...noJson, text: "{}", data: {} }; }, { ...base, schema: {} });
   assert.equal(calls, 1);
 });
 
@@ -38,11 +41,11 @@ test("a new Codex session is read-only and ignores the user's Codex config", () 
   assert.equal(args[args.indexOf("--output-schema") + 1], "/w/s.json");
   assert.ok(args.includes("--image=/w/photo.png"));
   assert.ok(!args.some((a) => a.includes("hw.pdf")), "PDFs are not passed as images");
-  assert.match(args.at(-1)!, /\[Student\]/);
+  assert.match(must(args.at(-1)), /\[Student\]/);
 });
 
 test("a later Codex turn resumes by session id without a sandbox flag", () => {
-  const args = codexArgs({ ...base, sessionId: "thread-1" }, {});
+  const args = codexArgs({ ...base, sessionId: "thread-1" }, { model: null, schemaFile: null });
   assert.deepEqual(args.slice(0, 2), ["exec", "resume"]);
   assert.ok(!args.includes("--sandbox"));
   assert.equal(args.at(-2), "thread-1");

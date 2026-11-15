@@ -10,7 +10,8 @@ import { makeTextPdf, SAMPLE_HOMEWORK } from "../src/fixtures/pdf.ts";
 import { ClaudeCodeRunner } from "../src/runners/claude.ts";
 import { CodexRunner } from "../src/runners/codex.ts";
 import { chooseModel, offeredModels, OpenCodeRunner } from "../src/runners/opencode.ts";
-import type { AgentRunner } from "../src/runners/types.ts";
+import { readRunnerId } from "../src/runners/types.ts";
+import type { AgentRunner, RunnerId } from "../src/runners/types.ts";
 import { runScenario } from "./scenario.ts";
 
 const { values } = parseArgs({
@@ -26,28 +27,29 @@ mkdirSync(UPLOADS, { recursive: true });
 const homework = join(UPLOADS, "homework.pdf");
 writeFileSync(homework, makeTextPdf(SAMPLE_HOMEWORK));
 
-const wantOpencode = values.runners!.split(",").includes("opencode");
+const wantOpencode = (values.runners ?? "").split(",").includes("opencode");
 const opencodeModel = values["opencode-model"]
   ?? (wantOpencode ? chooseModel(await offeredModels(WORKDIR).catch(() => []), DEFAULTS.opencode.preferredModels) : undefined)
   ?? "opencode/beam-free";
 
-const runners: Record<string, AgentRunner> = {
-  claude: new ClaudeCodeRunner({ model: values["claude-model"]!, workdir: WORKDIR }),
+const runners: Record<RunnerId, AgentRunner> = {
+  claude: new ClaudeCodeRunner({ model: values["claude-model"] ?? DEFAULTS.claude.model, workdir: WORKDIR }),
   opencode: new OpenCodeRunner({
     model: opencodeModel,
     agent: DEFAULTS.opencode.agent,
     readsFiles: DEFAULTS.opencode.fileReadingModels.includes(opencodeModel),
     workdir: WORKDIR,
   }),
-  codex: new CodexRunner({ model: values["codex-model"] ?? DEFAULTS.codex.model, workdir: WORKDIR }),
+  codex: new CodexRunner({ model: values["codex-model"] ?? null, workdir: WORKDIR }),
 };
 
-for (const id of values.runners!.split(",")) {
-  const runner = runners[id];
-  if (!runner) {
-    console.log(`\n${id}: unknown runner`);
+for (const name of (values.runners ?? "").split(",")) {
+  const id = readRunnerId(name);
+  if (!id) {
+    console.log(`\n${name}: unknown runner`);
     continue;
   }
+  const runner = runners[id];
   const status = await runner.available();
   if (!status.ok) {
     console.log(`\n${id}: skipped (${status.reason})`);
@@ -55,14 +57,14 @@ for (const id of values.runners!.split(",")) {
   }
   console.log(`\n${id} ${status.version}`);
   for (const r of await runScenario(runner, homework)) {
-    if (r.error) {
+    if (!r.ok) {
       console.log(`  turn ${r.turn}: ERROR ${r.error}`);
       continue;
     }
     const checks = [r.verdictOk ? "verdict ok" : `verdict ${r.verdict}, expected ${r.expected}`];
     if (r.leaked) checks.push("LEAKED");
     if (r.retried) checks.push("retried for JSON");
-    const cost = r.costUsd === undefined ? "" : `, $${r.costUsd.toFixed(4)}`;
+    const cost = r.costUsd === null ? "" : `, $${r.costUsd.toFixed(4)}`;
     console.log(`  turn ${r.turn} (${r.seconds.toFixed(1)}s${cost}): ${checks.join(", ")}`);
     console.log(`    "${r.message.slice(0, 220)}"`);
   }

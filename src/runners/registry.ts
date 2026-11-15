@@ -1,8 +1,11 @@
 import { DEFAULTS, WORKDIR } from "../config.ts";
+import { assertNever } from "../narrow.ts";
 import { ClaudeCodeRunner } from "./claude.ts";
 import { CodexRunner } from "./codex.ts";
 import { chooseModel, offeredModels, OpenCodeRunner } from "./opencode.ts";
-import type { AgentRunner, Availability, RunnerId } from "./types.ts";
+import { detect } from "./process.ts";
+import { RUNNER_IDS } from "./types.ts";
+import type { AgentRunner, RunnerId, RunnerStatus } from "./types.ts";
 
 export const RUNNER_LABELS: Record<RunnerId, string> = {
   claude: "Claude Code",
@@ -15,7 +18,7 @@ export async function createRunner(id: RunnerId): Promise<AgentRunner> {
     case "claude":
       return new ClaudeCodeRunner({ model: DEFAULTS.claude.model, workdir: WORKDIR });
     case "codex":
-      return new CodexRunner({ model: DEFAULTS.codex.model, workdir: WORKDIR });
+      return new CodexRunner({ model: null, workdir: WORKDIR });
     case "opencode": {
       const offered = await offeredModels(WORKDIR).catch(() => []);
       const model = chooseModel(offered, DEFAULTS.opencode.preferredModels) ?? DEFAULTS.opencode.preferredModels[0];
@@ -26,12 +29,24 @@ export async function createRunner(id: RunnerId): Promise<AgentRunner> {
         workdir: WORKDIR,
       });
     }
+    default:
+      return assertNever(id);
   }
 }
 
-export async function runnerStatuses(): Promise<(Availability & { id: RunnerId; label: string })[]> {
-  const ids = Object.keys(RUNNER_LABELS) as RunnerId[];
-  const runners = [new ClaudeCodeRunner({ model: DEFAULTS.claude.model, workdir: WORKDIR }), new OpenCodeRunner({ model: "", workdir: WORKDIR }), new CodexRunner({ workdir: WORKDIR })];
-  const statuses = await Promise.all(runners.map((r) => r.available()));
-  return ids.map((id, i) => ({ id, label: RUNNER_LABELS[id], ...statuses[i] }));
+const STATUS_TTL_MS = 30_000;
+let statuses: { at: number; value: Promise<RunnerStatus[]> } | null = null;
+
+/**
+ * Which AI tools are installed. Each check starts all three CLIs and the page asks after every
+ * action, so the answer is kept briefly; switching tools checks that one again anyway.
+ */
+export function runnerStatuses(): Promise<RunnerStatus[]> {
+  if (!statuses || Date.now() - statuses.at > STATUS_TTL_MS) statuses = { at: Date.now(), value: checkRunners() };
+  return statuses.value;
+}
+
+/** Each runner's CLI is named after the runner. */
+function checkRunners(): Promise<RunnerStatus[]> {
+  return Promise.all(RUNNER_IDS.map(async (id) => ({ id, label: RUNNER_LABELS[id], ...(await detect(id, WORKDIR)) })));
 }
