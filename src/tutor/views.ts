@@ -87,8 +87,11 @@ export interface ProblemView {
 
 export interface ReviewQueue {
   due: { skill: string; label: string; inProgress: boolean }[];
-  /** Types waiting their turn, with how many more finished problems until they come back. */
-  upcoming: { skill: string; label: string; after: number }[];
+  /**
+   * The reviews the rest of the homework will bring if it's worked in list order and each review
+   * and Transfer Check goes well: each comes due once the problem at `afterPosition` is finished.
+   */
+  upcoming: { skill: string; label: string; afterPosition: number }[];
 }
 
 /** Preset goals are checked by the tutor as the learner works; a goal the learner wrote is checked by the learner. */

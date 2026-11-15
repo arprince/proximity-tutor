@@ -386,7 +386,7 @@ describe("the homework list", () => {
 });
 
 describe("reviews", () => {
-  const reviews = { due: [{ skill: "power", label: "Power rule", inProgress: false }], upcoming: [{ skill: "chain", label: "Chain rule", after: 1 }] };
+  const reviews = { due: [{ skill: "power", label: "Power rule", inProgress: false }], upcoming: [{ skill: "chain", label: "Chain rule", afterPosition: 1 }] };
   const list: Replies = { assignment: () => Promise.resolve(assignment({ reviews })) };
   const review = (overrides: Partial<ProblemView> = {}) => problem({ id: "r1", kind: "review", ...overrides });
 

@@ -38,10 +38,17 @@ export function assignmentView(store: Store, a: AssignmentRecord): AssignmentVie
   };
 }
 
-/** Every line item in the homework list, and how many are finished. A skipped starting Confidence Check is finished. */
+/**
+ * The line items of the homework list, and how many are finished: the goal (G) once one is set,
+ * the Confidence Checks (a skipped starting one is finished), the problems, and the Transfer
+ * Checks. Reviews are extra practice that moves as the learner works, and the wrap-up is the
+ * finish line, so neither counts.
+ */
 function itemsDone(a: AssignmentRecord, checks: readonly CheckSlot[], confidence: ConfidenceView | null): AssignmentView["progress"] {
   const stages = confidence ? [confidence.start.status !== "open", confidence.end.status === "done"] : [];
-  const done = [...a.problems.map((p) => p.state.phase === "done"), ...checks.map((c) => c.status === "done"), ...stages];
+  // Matches when the list shows G: a goal can only track scored problems.
+  const goal = a.goal !== null || scoredProblems(a.problems).length > 0 ? [a.goal !== null] : [];
+  const done = [...goal, ...stages, ...a.problems.map((p) => p.state.phase === "done"), ...checks.map((c) => c.status === "done")];
   return { done: done.filter(Boolean).length, total: done.length };
 }
 

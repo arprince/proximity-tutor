@@ -18,9 +18,7 @@ export type ListItem =
 
 /**
  * Where each review goes. A due one sits before the next unfinished problem, or at the end once
- * every problem is done. An upcoming one waits `after` more finished problems of other types, so
- * it sits after the one that will make it due; if too few are left, it won't come due in this
- * homework and isn't listed.
+ * every problem is done. An upcoming one sits after the problem the server expects to bring it due.
  */
 function placeReviews(a: AssignmentView): { before: Map<string, ReviewItem[]>; after: Map<string, ReviewItem[]>; end: ReviewItem[] } {
   const before = new Map<string, ReviewItem[]>();
@@ -37,8 +35,8 @@ function placeReviews(a: AssignmentView): { before: Map<string, ReviewItem[]>; a
     else end.push(item);
   }
   for (const r of a.reviews.upcoming) {
-    const trigger = unfinished.filter((p) => p.skill !== r.skill)[r.after - 1];
-    if (trigger) add(after, trigger.id, { skill: r.skill, label: r.label, status: "upcoming", afterPosition: trigger.position });
+    const trigger = a.problems.find((p) => p.position === r.afterPosition);
+    if (trigger) add(after, trigger.id, { skill: r.skill, label: r.label, status: "upcoming", afterPosition: r.afterPosition });
   }
   return { before, after, end };
 }

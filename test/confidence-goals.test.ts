@@ -112,3 +112,12 @@ test("a goal the learner wrote, before goals were presets only, is checked by th
   assert.deepEqual(summary.reflectionParts.map((p) => p.earned), [true, true, true]);
   assert.equal(summary.reflection?.text, "Next time I'll expand first.");
 });
+
+test("progress counts every list item but reviews and the wrap-up: G, both Cs, the problems, and the Transfer Checks", async () => {
+  const { tutor, runner, problems, assignmentId } = await setup();
+  assert.deepEqual(tutor.assignmentView(assignmentId).progress, { done: 0, total: 1 + 2 + 4 + 2 });
+  tutor.setGoal(assignmentId, { kind: "finish" });
+  assert.equal(tutor.assignmentView(assignmentId).progress.done, 1, "setting a goal finishes G");
+  await solve(tutor, runner, must(problems[0]).id);
+  assert.equal(tutor.assignmentView(assignmentId).progress.done, 3, "the work began, so the starting Confidence Check is closed, and problem 1 is done");
+});

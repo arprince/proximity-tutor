@@ -258,6 +258,9 @@ One pass over the whole tree, from `/simplify` aimed at weak typing, with four r
   - **Goals are presets only**, and the goal is the first list item, "G". The goal line above the list is gone. Written goals already saved still show, and are self-checked at wrap-up.
   - "Skip for now" on the goal page is a button, not a link.
   - The "Why won't it just tell me the answer?" text describes how things work now: explanations only after a mistake, the certainty note, and graded explanations and reflections.
+  - The header carries the slogan "Teach. Don't Tell."
+  - Progress counts G (done once a goal is set), so it matches the list; reviews and the wrap-up don't count.
+  - Upcoming reviews are projected from the start of a homework (server plays the rest forward in list order), so R lines show before any work.
   - Reviews are list items marked **R**, placed where they come due, in place of the "Review" block above the list and the "comes back for review after N more problems" sentences.
   - Test worksheet `~/Downloads/calc_3_practice.pdf` (easier calc_3, four problems ordered so a review of indefinite integrals comes due after problem 3), with its answer key `calc_3_practice_answer_key.pdf`.
   - A finished problem no longer says "Solved with help" (no heading when help was used) or "That finishes the … problems, so their Transfer Check is open." (the next-step button says it).

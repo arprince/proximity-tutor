@@ -33,14 +33,9 @@ describe("reviews in the list", () => {
     expect(kinds(listItems(a))).toEqual(["p1", "R:power:due", "p2", "p3"]);
   });
 
-  it("puts an upcoming review after the problem of another type that makes it due", () => {
-    const a = assignment({ problems: three, reviews: { due: [], upcoming: [{ skill: "chain", label: "Chain rule", after: 1 }] } });
-    expect(kinds(listItems(a))).toEqual(["p1", "p2", "p3", "R:chain:upcoming"]);
-  });
-
-  it("leaves out a review too few problems remain to bring due", () => {
-    const a = assignment({ problems: three, reviews: { due: [], upcoming: [{ skill: "power", label: "Power rule", after: 2 }] } });
-    expect(kinds(listItems(a))).toEqual(["p1", "p2", "p3"]);
+  it("puts an upcoming review after the problem that brings it due", () => {
+    const a = assignment({ problems: three, reviews: { due: [], upcoming: [{ skill: "chain", label: "Chain rule", afterPosition: 2 }] } });
+    expect(kinds(listItems(a))).toEqual(["p1", "p2", "R:chain:upcoming", "p3"]);
   });
 
   it("puts a review due after the last problem at the end", () => {

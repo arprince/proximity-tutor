@@ -75,14 +75,16 @@ test("a finished question type comes back for review after problems of other typ
   const p2 = must(problems[1]);
   const p3 = must(problems[2]);
   const p4 = must(problems[3]);
+  const limitAfter3 = { skill: LIMIT, label: "Limit definition of the derivative", afterPosition: 3 };
+  assert.deepEqual(tutor.reviewQueue(assignmentId), { due: [], upcoming: [limitAfter3] }, "planned from the start: problems 2 and 3 are of another type");
   await solve(tutor, runner, p1.id);
-  assert.deepEqual(tutor.reviewQueue(assignmentId), { due: [], upcoming: [{ skill: LIMIT, label: "Limit definition of the derivative", after: REVIEW_GAPS[0] }] });
+  assert.deepEqual(tutor.reviewQueue(assignmentId), { due: [], upcoming: [limitAfter3] }, `due after ${REVIEW_GAPS[0]} problems of another type`);
 
   await solve(tutor, runner, p2.id);
   await solve(tutor, runner, p3.id);
   let queue = tutor.reviewQueue(assignmentId);
   assert.deepEqual(queue.due.map((d) => d.skill), [LIMIT], "due after two problems of another type");
-  assert.deepEqual(queue.upcoming.map((u) => u.skill), [POWER], "power was just practiced, so its wait restarted");
+  assert.deepEqual(queue.upcoming, [], "power's Transfer Check comes next and counts as its review, and one problem is left");
   await assert.rejects(tutor.startReview(assignmentId, POWER), TutorError, "not due yet");
 
   const review = await tutor.startReview(assignmentId, LIMIT);
@@ -92,8 +94,7 @@ test("a finished question type comes back for review after problems of other typ
   runner.tutorReplies.push(verdict("correct"));
   const done = await tutor.attempt(review.id, "10x + 1", null);
   assert.equal(done.phase, "done");
-  queue = tutor.reviewQueue(assignmentId);
-  assert.deepEqual(queue.upcoming.find((u) => u.skill === LIMIT)?.after, REVIEW_GAPS[1], "a success spaces the next review further out");
+  assert.equal(must(store.typeReview(assignmentId, LIMIT)).step, 1, "a success spaces the next review further out");
 
   await passCheck(tutor, runner, assignmentId, POWER);
   assert.equal(must(store.typeReview(assignmentId, POWER)).step, 1, "a passed Transfer Check counts as a review of its type");
