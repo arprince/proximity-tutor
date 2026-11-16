@@ -12,13 +12,6 @@ import { XP } from "./xp.ts";
 /** Verdicts the learner sees as "Not Quite": anything short of a finished, correct answer. */
 const NOT_QUITE: readonly Verdict[] = ["incorrect", "partial"];
 
-/**
- * Feeling certain of a wrong answer is the fluency illusion: the learner won't look for an error
- * they're sure isn't there, so the mismatch is named right away (M1-08), as a strategy to use,
- * not a judgment of the learner (M5-06, M1-10).
- */
-export const SURE_BUT_WRONG = "You were certain, but a step is off. When an answer feels certain, check each step against the rule it uses before you send it.";
-
 export function problemView(store: Store, problem: Problem, hintWaitMs: number): ProblemView {
   const { state } = problem;
   const events = store.events(problem.id);
@@ -83,9 +76,7 @@ function transcript(events: readonly TutorEventRow[]): TranscriptEntry[] {
     switch (e.kind) {
       case "tutor": {
         const answered = events[i - 1];
-        const entry: TranscriptEntry = { role: "tutor", text: e.text, tag: answered ? replyTag(answered) : null };
-        // The note follows the tutor's reply, which names the step that's off.
-        return answered && sureButWrong(answered) ? [entry, { role: "sureButWrong", text: SURE_BUT_WRONG }] : [entry];
+        return [{ role: "tutor", text: e.text, tag: answered ? replyTag(answered) : null }];
       }
       case "correct":
         return [{ role: "correct", text: "Correct" }];
@@ -115,11 +106,6 @@ function transcript(events: readonly TutorEventRow[]): TranscriptEntry[] {
         return assertNever(e);
     }
   });
-}
-
-/** Whether the learner was certain of an answer that wasn't right. */
-function sureButWrong(e: TutorEventRow): boolean {
-  return (e.kind === "attempt" || e.kind === "transfer") && e.call === "overconfident";
 }
 
 /** A tutor reply is tagged by the event it answers, which is always the one just before it. */

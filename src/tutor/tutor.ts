@@ -65,7 +65,7 @@ export class Tutor {
   async attempt(problemId: string, text: string, confidence: Rating | null): Promise<ProblemView> {
     const problem = this.#inPhase(problemId, "attempt", "This problem isn't taking attempts right now.");
     const review = problem.kind === "review";
-    const turn = review ? moves.reviewEvaluateRequest(problem, text, confidence) : moves.evaluateRequest(problem, text, confidence);
+    const turn = review ? moves.reviewEvaluateRequest(problem, text) : moves.evaluateRequest(problem, text);
     // Only homework replies go through the leak guard; a review relies on its prompt alone.
     const reply = await this.#say(problem, turn, review ? null : problem.plan, text);
     const verdict = reply.step_verdict;
@@ -125,7 +125,7 @@ export class Tutor {
     const problem = this.#problem(problemId);
     if (problem.state.phase !== "transfer" || !problem.twin) throw new TutorError("There's no transfer problem open right now.");
     const twin = problem.twin;
-    const reply = await this.#say(problem, moves.transferEvaluateRequest(problem, twin, text, confidence), twin.plan, text);
+    const reply = await this.#say(problem, moves.transferEvaluateRequest(problem, twin, text), twin.plan, text);
     const verdict = reply.step_verdict;
     if (verdict !== "no_attempt") this.#observe(problem.skill, verdict === "correct");
     const call = judgeCall(confidence, verdict);

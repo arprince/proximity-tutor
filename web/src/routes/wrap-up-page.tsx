@@ -212,8 +212,8 @@ export function WrapUpPage() {
         <Stat label="Solved without hints" value={s.solvedIndependently} />
         <Stat label="Hints used" value={s.hintsUsed} />
         {s.checks.total > 0 && <Stat label="Transfer Checks passed" value={`${s.checks.passed} of ${s.checks.total}`} />}
-        {s.explanations.sent > 0 && <Stat label="Explanations: right math" value={`${s.explanations.sound} of ${s.explanations.sent}`} />}
-        {s.explanations.sent > 0 && <Stat label="Explanations: connected why" value={`${s.explanations.connected} of ${s.explanations.sent}`} />}
+        {s.explanations.sent > 0 && <Stat label="Explanations that say why" value={`${s.explanations.connected} of ${s.explanations.sent}`} />}
+        {s.explanations.beyond > 0 && <Stat label="Explanations that go beyond the problem" value={`${s.explanations.beyond} of ${s.explanations.sent}`} />}
         {s.reviews.total > 0 && <Stat label="Reviews right" value={`${s.reviews.right} of ${s.reviews.total}`} />}
         {s.discussions > 0 && <Stat label="Discussion questions (not scored)" value={s.discussions} />}
       </dl>

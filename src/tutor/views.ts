@@ -51,8 +51,6 @@ export type TranscriptEntry =
   | { role: "learner"; text: string; xp: number }
   /** How an explanation was graded, part by part. */
   | { role: "grade"; criteria: CriterionResult[] }
-  /** Said when a learner was certain of a wrong answer, so the feeling of knowing gets checked. */
-  | { role: "sureButWrong"; text: string }
   | { role: "note" | "problem" | "correct"; text: string };
 
 /**

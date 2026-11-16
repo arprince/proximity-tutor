@@ -47,7 +47,7 @@ test("the starting Confidence Check closes once work begins, since a late predic
   await assert.rejects(async () => tutor.rateConfidence(assignmentId, "start", { [LIMIT]: 2, [POWER]: 2 }), /only for before you begin/);
 });
 
-test("confidence ratings are counted toward calibration; only a sure answer that's wrong gets a note", async () => {
+test("confidence ratings are counted toward calibration without a note after the answer", async () => {
   const { tutor, runner, problemId } = await setup();
   await tutor.open(problemId);
   runner.tutorReplies.push(verdict("incorrect"));
@@ -56,9 +56,7 @@ test("confidence ratings are counted toward calibration; only a sure answer that
   await tutor.attempt(problemId, "3x^2 + 6xh + 3h^2", 2);
   runner.tutorReplies.push(verdict("correct"));
   const guessedRight = await tutor.attempt(problemId, "6x + 2", 1);
-  assert.equal(certainButWrong.transcript.filter((e) => e.role === "sureButWrong").length, 1);
-  assert.ok(!guessedRight.transcript.some((e) => e.role === "note"), "no calibration note");
-  assert.equal(guessedRight.transcript.filter((e) => e.role === "sureButWrong").length, 1, "the note stays with the answer it was about");
+  for (const view of [certainButWrong, guessedRight]) assert.ok(!view.transcript.some((e) => e.role === "note"), "no calibration note");
   assert.deepEqual(tutor.progress().calibration, { calibrated: 1, total: 3 });
 });
 

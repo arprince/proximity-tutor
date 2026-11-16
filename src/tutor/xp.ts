@@ -23,11 +23,11 @@ export const XP = {
   /** A correct answer reached after a hint. */
   solvedWithHints: 12,
   /**
-   * An explanation earns each part it meets (see explanation.ts): a little for a real try, more
-   * for right math, and the most for connecting the ideas into why the method works. A blank or
-   * off-topic answer earns nothing. The whole adds up to what a connected explanation paid before.
+   * An explanation earns each part it meets (see explanation.ts): a little for a real try, then
+   * more for each SOLO level reached, the most for why the method works and where else it applies.
+   * A blank or off-topic answer earns nothing.
    */
-  explanation: { engaged: 2, sound: 5, connected: 8 } satisfies Record<Criterion, number>,
+  explanation: { engaged: 2, idea: 2, steps: 3, connected: 4, beyond: 4 } satisfies Record<Criterion, number>,
   /** A Transfer Check passed. It offers no hints, so it pays the most of any single answer (TA decision). */
   transferSolved: 50,
   reviewCorrect: 15,
@@ -98,8 +98,10 @@ export function xpRules(): XpSection[] {
       title: "Explaining, after a mistake or a passed Transfer Check",
       rules: [
         { action: "A real try at explaining it", xp: XP.explanation.engaged },
-        { action: "The math is right", xp: XP.explanation.sound },
+        { action: "Names a key idea", xp: XP.explanation.idea },
+        { action: "Explains the steps", xp: XP.explanation.steps },
         { action: "Says why the method works", xp: XP.explanation.connected },
+        { action: "Says where else it applies", xp: XP.explanation.beyond },
       ],
     },
     {

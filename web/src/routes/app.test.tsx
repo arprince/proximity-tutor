@@ -228,7 +228,7 @@ describe("working a problem", () => {
     });
     const { user } = renderApp();
     expect(await findBox(/explain why this method works/i)).toBeInTheDocument();
-    expect(screen.getByText("Optional. A real try earns a little XP, right math earns more, and saying why the method works earns the most.")).toBeInTheDocument();
+    expect(screen.getByText("Optional. You earn XP for a real try, then more for a key idea, the steps, why the method works, and where else it applies.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip explanation" }));
     expect(await screen.findByRole("heading", { name: "Solved on your own" })).toBeInTheDocument();
     expect(server.move).toHaveBeenCalledWith("p1", { kind: "skip-explanation" });
@@ -265,7 +265,16 @@ describe("rewards for explanations and the feeling of being sure", () => {
       phase: "done",
       transcript: [
         { role: "learner", text: "the h cancels", xp: 7 },
-        { role: "grade", criteria: [{ criterion: "engaged", met: true, xp: 2 }, { criterion: "sound", met: true, xp: 5 }, { criterion: "connected", met: false, xp: 8 }] },
+        {
+          role: "grade",
+          criteria: [
+            { criterion: "engaged", met: true, xp: 2 },
+            { criterion: "idea", met: true, xp: 2 },
+            { criterion: "steps", met: true, xp: 3 },
+            { criterion: "connected", met: false, xp: 4 },
+            { criterion: "beyond", met: false, xp: 4 },
+          ],
+        },
         { role: "tutor", text: "Say why dividing by h first is allowed.", tag: null },
       ],
     });
@@ -273,15 +282,10 @@ describe("rewards for explanations and the feeling of being sure", () => {
     renderApp();
     const grade = await screen.findByRole("list", { name: "How your explanation was graded" });
     expect(grade).toHaveTextContent("A real try at explaining it+2 XPearned");
-    expect(grade).toHaveTextContent("The math is right+5 XPearned");
-    expect(grade).toHaveTextContent("Says why the method works+8 XPnot earned");
-  });
-
-  it("names a sure answer that was wrong right under the tutor's reply", async () => {
-    const note = "You were certain, but a step is off. When an answer feels certain, check each step against the rule it uses before you send it.";
-    stubApi({ openProblem: () => Promise.resolve(problem({ transcript: [{ role: "learner", text: "3x^2 + 3h^2", xp: 0 }, { role: "tutor", text: "The expansion is off.", tag: "notQuite" }, { role: "sureButWrong", text: note }] })) });
-    renderApp();
-    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(grade).toHaveTextContent("Names a key idea+2 XPearned");
+    expect(grade).toHaveTextContent("Explains the steps+3 XPearned");
+    expect(grade).toHaveTextContent("Says why the method works+4 XPnot earned");
+    expect(grade).toHaveTextContent("Says where else it applies+4 XPnot earned");
   });
 
   it("gives an off-topic explanation one more try, and asks a Transfer Check what carried over", async () => {

@@ -130,7 +130,7 @@ function ExplainForm({ view }: { view: ProblemView }) {
           Skip explanation
         </Button>
       }
-      footnote="Optional. A real try earns a little XP, right math earns more, and saying why the method works earns the most."
+      caption="Optional. You earn XP for a real try, then more for a key idea, the steps, why the method works, and where else it applies."
     />
   );
 }

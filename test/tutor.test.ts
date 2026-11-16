@@ -63,22 +63,25 @@ test("one real explanation finishes the problem; an off-topic one gets one more 
   assert.equal(xpFor(solved, { kind: "skipExplanation" }), 0, "but skipping earns nothing");
 });
 
-test("an explanation earns for taking part, more for right math, and most for connected reasoning", () => {
+test("an explanation earns for taking part, then for each SOLO level it reaches", () => {
   const solved = run([{ kind: "attempt", verdict: "incorrect" }, { kind: "attempt", verdict: "correct" }]);
   const xp = (g: ExplanationGrade) => xpFor(solved, { kind: "explanation", grade: g });
-  assert.equal(xp(grade(1, false)), 0, "an off-topic answer earns nothing");
-  assert.equal(xp(grade(1)), XP.explanation.engaged, "a real try with no correct idea earns only for taking part");
-  assert.equal(xp(grade(4, true, "x^2 + h^2")), XP.explanation.engaged, "a false statement earns nothing for math or reasoning");
-  assert.equal(xp(grade(3)), XP.explanation.engaged + XP.explanation.sound, "correct ideas that don't connect");
-  assert.equal(xp(grade(4)), XP.explanation.engaged + XP.explanation.sound + XP.explanation.connected);
-  assert.ok(XP.explanation.engaged < XP.explanation.sound && XP.explanation.sound < XP.explanation.connected, "understanding pays the most");
-  assert.deepEqual(criteriaMet(grade(4, false)), { engaged: false, sound: false, connected: false }, "each part builds on the one before");
+  const { engaged, idea, steps, connected, beyond } = XP.explanation;
+  assert.equal(xp(grade(1, false)), 0, "prestructural: off-topic earns nothing");
+  assert.equal(xp(grade(1)), engaged, "a real try with no correct idea earns only for taking part");
+  assert.equal(xp(grade(2)), engaged + idea, "unistructural: one correct idea");
+  assert.equal(xp(grade(3)), engaged + idea + steps, "multistructural: the steps, without why");
+  assert.equal(xp(grade(4)), engaged + idea + steps + connected, "relational: why the method works");
+  assert.equal(xp(grade(5)), engaged + idea + steps + connected + beyond, "extended abstract: beyond this problem");
+  assert.equal(xp(grade(4, true, "f' for f")), xp(grade(4)), "the level decides the XP, not a named slip");
+  assert.ok(idea <= steps && steps <= connected, "deeper understanding pays more");
+  assert.deepEqual(criteriaMet(grade(5, false)), { engaged: false, idea: false, steps: false, connected: false, beyond: false }, "nothing counts without a real try");
 });
 
 test("a deliberate mistake never pays: a first-try solve earns what an explained mistake can", () => {
   const fresh = initialState();
   const missed = run([{ kind: "attempt", verdict: "incorrect" }]);
-  const best = XP.explanation.engaged + XP.explanation.sound + XP.explanation.connected;
+  const best = XP.explanation.engaged + XP.explanation.idea + XP.explanation.steps + XP.explanation.connected + XP.explanation.beyond;
   assert.equal(xpFor(fresh, { kind: "attempt", verdict: "correct" }), XP.solvedIndependently + XP.firstTry);
   assert.equal(xpFor(missed, { kind: "attempt", verdict: "correct" }), XP.solvedIndependently);
   assert.equal(XP.firstTry, best);
@@ -236,12 +239,12 @@ test("every tutoring move keeps the same system prompt and carries its own conte
     plan, state: initialState(), sessionId: "s", openedAt: null, twin: null };
   const twin = { statement: "Differentiate 4x^2 + x.", plan: { ...plan, final_answer: "8x + 1" } };
   const requests = [
-    moves.evaluateRequest(problem, "work", null),
+    moves.evaluateRequest(problem, "work"),
     moves.hintRequest(problem, 2, []),
     moves.revealRequest(problem, true),
     moves.explainRequest(problem, "because", { lastTry: false, transfer: false }),
-    moves.transferEvaluateRequest(problem, twin, "8x + 1", null),
-    moves.reviewEvaluateRequest(problem, "work", null),
+    moves.transferEvaluateRequest(problem, twin, "8x + 1"),
+    moves.reviewEvaluateRequest(problem, "work"),
     moves.leakRepairRequest(problem, "6x + 2", moves.MESSAGE_SCHEMA),
   ].map((t) => t.request);
   for (const req of requests) {
@@ -261,8 +264,6 @@ test("every tutoring move keeps the same system prompt and carries its own conte
   assert.match(must(requests[3]).message, /engaged: true for a genuine attempt/, "taking part is graded apart from the math");
   assert.match(must(requests[3]).message, /one more try/, "an off-topic first try is told what to address");
   assert.deepEqual(Object.keys(moves.EXPLAIN_SCHEMA.properties), ["assessment", "engaged", "error", "score", "tutor_message"], "the reasoning comes before every grade");
-  assert.doesNotMatch(must(requests[0]).message, /certain/, "an unrated answer isn't treated as a sure one");
-  assert.match(moves.evaluateRequest(problem, "work", 3).request.message, /marked this answer as certain/, "a sure answer that's wrong is contradicted plainly");
   assert.match(must(requests[4]).message, /4x\^2 \+ x/, "the transfer problem is in the message");
   assert.match(must(requests[4]).message, /8x \+ 1/, "with its private solution");
 });

@@ -32,14 +32,19 @@ export function nextHintLevel(used: HintsUsed): HintLevel | null {
   return oneOf(used + 1, HINT_LEVELS);
 }
 
-/** Explain-back rubric, adapted from SOLO: 1 no relevant idea, 2 one correct idea, 3 several unconnected ideas, 4 ideas connected into a reason the method works. */
-export type SoloLevel = 1 | 2 | 3 | 4;
+/**
+ * Explain-back rubric, SOLO's levels (M5-03): 1 prestructural, no relevant idea; 2 unistructural,
+ * one correct idea; 3 multistructural, several correct ideas or the steps, unconnected; 4
+ * relational, connected into a reason the method works; 5 extended abstract, carried beyond this
+ * problem. Only correct ideas count toward a level.
+ */
+export type SoloLevel = 1 | 2 | 3 | 4 | 5;
 export const CONNECTED: SoloLevel = 4;
 
 /** The nearest rubric level to a model's score; anything unreadable is the lowest. */
 export function readSoloLevel(score: unknown): SoloLevel {
   const n = typeof score === "number" ? Math.round(score) : 1;
-  return n >= 4 ? 4 : n === 3 ? 3 : n === 2 ? 2 : 1;
+  return n >= 5 ? 5 : n === 4 ? 4 : n === 3 ? 3 : n === 2 ? 2 : 1;
 }
 /**
  * How long a learner works, after opening a problem or after each answer, before the next hint

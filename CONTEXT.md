@@ -258,6 +258,8 @@ One pass over the whole tree, from `/simplify` aimed at weak typing, with four r
   - **Goals are presets only**, and the goal is the first list item, "G". The goal line above the list is gone. Written goals already saved still show, and are self-checked at wrap-up.
   - "Skip for now" on the goal page is a button, not a link.
   - The "Why won't it just tell me the answer?" text describes how things work now: explanations only after a mistake, the certainty note, and graded explanations and reflections.
+  - **Explanations are scored on SOLO (M5-03):** a real try +2, then a key idea (unistructural) +2, the steps (multistructural) +3, why the method works (relational) +4, and where else it applies (extended abstract) +4. The TA rejected "the math is right" as a criterion. Only correct ideas count toward a level. Notation slips (like f' for f) aren't errors, and a list of steps is SOLO level 3. The note names any error and what would turn the steps into a reason. This came from the TA's own explanation getting only +2 for an f' slip.
+  - **The confident-wrong-answer rule was removed** at the TA's request: no note under the reply, and the tutor isn't told an answer was marked Certain. Confidence still counts toward calibration and the closing Confidence Check.
   - The header carries the slogan "Teach. Don't Tell."
   - Progress counts G (done once a goal is set), so it matches the list; reviews and the wrap-up don't count.
   - Upcoming reviews are projected from the start of a homework (server plays the rest forward in list order), so R lines show before any work.

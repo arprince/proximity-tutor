@@ -32,13 +32,15 @@ interface AnswerFormProps {
   /** Sits between the label and the box. */
   note?: ReactNode;
   askConfidence?: boolean;
+  /** Sits between the box and the buttons. */
+  caption?: ReactNode;
   /** Other buttons, beside the send button. Give each `type="button"`. */
   actions?: ReactNode;
   footnote?: ReactNode;
 }
 
 /** An answer box that owns its draft. Ctrl+Enter sends, and focus returns here when the tutor is done. */
-export function AnswerForm({ label, placeholder, submitLabel, emptyMessage, busy, onSend, note, askConfidence = false, actions, footnote }: AnswerFormProps) {
+export function AnswerForm({ label, placeholder, submitLabel, emptyMessage, busy, onSend, note, caption, askConfidence = false, actions, footnote }: AnswerFormProps) {
   const [draft, setDraft] = useState("");
   const [confidence, setConfidence] = useState<Rating | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -90,6 +92,7 @@ export function AnswerForm({ label, placeholder, submitLabel, emptyMessage, busy
         className="min-h-28 resize-y px-3 py-2.5"
       />
       {askConfidence && <PillRadio legend="How sure are you?" legendClassName="mr-1.5 text-label text-pencil-soft" options={CONFIDENCE} value={confidence} onChange={setConfidence} disabled={busy} />}
+      {caption && <p className="text-sm text-pencil-soft">{caption}</p>}
       <div className="flex flex-wrap items-center gap-2.5">
         <Button type="submit" disabled={busy}>
           {submitLabel}

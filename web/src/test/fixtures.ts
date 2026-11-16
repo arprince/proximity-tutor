@@ -93,7 +93,7 @@ export const summary = (overrides: Partial<AssignmentSummary> = {}): AssignmentS
   solvedIndependently: 2,
   hintsUsed: 1,
   checks: { passed: 1, total: 1 },
-  explanations: { sent: 1, engaged: 1, sound: 1, connected: 0 },
+  explanations: { sent: 1, engaged: 1, idea: 1, steps: 1, connected: 0, beyond: 0 },
   skillConfidence: null,
   reviews: { right: 0, total: 0 },
   discussions: 0,

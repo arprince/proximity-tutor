@@ -7,7 +7,6 @@ import * as moves from "../src/tutor/moves.ts";
 import { REPLY_SCHEMA } from "../src/tutor/prompt.ts";
 import { LEAK_FALLBACK } from "../src/tutor/turn.ts";
 import { XP } from "../src/tutor/xp.ts";
-import { SURE_BUT_WRONG } from "../src/tutor/problem-view.ts";
 import type { TranscriptEntry } from "../src/tutor/views.ts";
 import { check, graded, LIMIT, PLAN, POWER, must, setup, solve, solveAfterMistake, verdict } from "./fixtures.ts";
 
@@ -94,11 +93,13 @@ test("a full pass: attempt first, free hints, solve, then one explanation finish
   runner.tutorReplies.push(graded(4, "You connected the cancellation to the limit."));
   view = await tutor.explain(problemId, "After dividing by h, the leftover 3h goes to 0 as h goes to 0.");
   assert.equal(view.phase, "done", "transfer comes later, as the type's Transfer Check");
-  assert.equal(store.totalXp(), XP.solvedWithHints + XP.explanation.engaged + XP.explanation.sound + XP.explanation.connected);
+  assert.equal(store.totalXp(), XP.solvedWithHints + XP.explanation.engaged + XP.explanation.idea + XP.explanation.steps + XP.explanation.connected);
   assert.deepEqual(view.transcript.at(-2), { role: "grade", criteria: [
     { criterion: "engaged", met: true, xp: XP.explanation.engaged },
-    { criterion: "sound", met: true, xp: XP.explanation.sound },
+    { criterion: "idea", met: true, xp: XP.explanation.idea },
+    { criterion: "steps", met: true, xp: XP.explanation.steps },
     { criterion: "connected", met: true, xp: XP.explanation.connected },
+    { criterion: "beyond", met: false, xp: XP.explanation.beyond },
   ] }, "the learner sees which parts of the explanation earned what, before the tutor's note");
 });
 
@@ -122,24 +123,8 @@ test("an off-topic explanation earns nothing and gets one more try", async () =>
   runner.tutorReplies.push(graded(2, "Name why the h terms cancel.", { error: "h/h is 0" }));
   view = await tutor.explain(problemId, "You divide by h and h/h is 0.");
   assert.equal(view.phase, "done", "the second try finishes it, whatever it says");
-  assert.equal(store.totalXp(), before + XP.explanation.engaged, "a real try with a false statement earns only for taking part");
+  assert.equal(store.totalXp(), before + XP.explanation.engaged + XP.explanation.idea, "one correct idea, with a named error that doesn't cost XP by itself");
   assert.doesNotMatch(must(runner.calls.at(-1)).message, /they get one more try/);
-});
-
-test("being certain of a wrong answer is named right after the tutor's reply", async () => {
-  const { tutor, runner, problemId } = await setup();
-  await tutor.open(problemId);
-  runner.tutorReplies.push(verdict("incorrect", "The expansion of (x+h)^2 is off."));
-  let view = await tutor.attempt(problemId, "3x^2 + 3h^2", 3);
-  assert.match(must(runner.calls.at(-1)).message, /marked this answer as certain/, "the tutor is told, so it names the wrong step plainly");
-  assert.deepEqual(view.transcript.slice(-2), [
-    { role: "tutor", text: "The expansion of (x+h)^2 is off.", tag: "notQuite" },
-    { role: "sureButWrong", text: SURE_BUT_WRONG },
-  ]);
-  assert.doesNotMatch(SURE_BUT_WRONG, /smart|careless|you always|you never/i, "about the strategy, not the learner");
-  runner.tutorReplies.push(verdict("incorrect", "Check the middle term."));
-  view = await tutor.attempt(problemId, "3x^2 + 3xh", 2);
-  assert.ok(!view.transcript.slice(-1).some((e) => e.role === "sureButWrong"), "an answer that wasn't sure gets no note");
 });
 
 test("mastery moves fully on unassisted work and partly on a solve reached with help", async () => {

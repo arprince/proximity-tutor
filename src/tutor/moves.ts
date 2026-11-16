@@ -3,7 +3,6 @@
 
 import type { JsonSchema, TurnRequest } from "../runners/types.ts";
 import type { AssignmentRecord, Plan, Problem, Twin } from "../store.ts";
-import type { Rating } from "./calibration.ts";
 import { MAX_HINT_LEVEL } from "./policy.ts";
 import type { HintLevel } from "./policy.ts";
 import { object, REPLY_SCHEMA, TUTOR_SYSTEM } from "./prompt.ts";
@@ -49,12 +48,12 @@ export const MESSAGE_SCHEMA = object({ tutor_message: { type: "string" } });
 
 // The assessment comes first so the model reasons before it commits to a grade; with the
 // score first, Opus once praised an explanation while scoring it 1. Taking part, right math, and
-// connected reasoning are graded apart, because each earns its own XP (see explanation.ts).
+// reasoning are graded apart, because each earns its own XP (see explanation.ts).
 export const EXPLAIN_SCHEMA = object({
   assessment: { type: "string", description: "One or two sentences: what the explanation says, whether each mathematical statement in it is true, and whether its ideas connect into a reason the method works." },
   engaged: { type: "boolean", description: "True for a genuine attempt to explain this problem's method, even a weak or wrong one. False if it is blank, off-topic, a refusal, or only restates the answer." },
-  error: { type: ["string", "null"], description: "The first mathematically false statement in it, in a few words; null if every statement is true." },
-  score: { type: "integer", enum: [1, 2, 3, 4], description: "Rubric score that matches the assessment." },
+  error: { type: ["string", "null"], description: "The first false mathematical claim that affects the reasoning (a wrong rule, step, or result), in a few words; null if there is none. Slips of notation or wording don't count when the meaning is clear." },
+  score: { type: "integer", enum: [1, 2, 3, 4, 5], description: "The SOLO level that matches the assessment." },
   tutor_message: { type: "string" },
 });
 
@@ -90,21 +89,13 @@ export function planRequest(problem: Problem): TurnRequest {
   };
 }
 
-/**
- * A learner who is sure of a wrong step won't look for the error, so the reply has to contradict
- * that sense of knowing plainly, while it's fresh (M1-08), and about the work, not the person (M5-06).
- */
-function sureOf(confidence: Rating | null): string {
-  return confidence === 3 ? "\nThe student marked this answer as certain. If any step is wrong, say plainly which step it is, without the fix, because they are sure there's no error to find." : "";
-}
-
-export function evaluateRequest(problem: Problem, attempt: string, confidence: Rating | null): TutorTurn<VerdictReply> {
+export function evaluateRequest(problem: Problem, attempt: string): TutorTurn<VerdictReply> {
   return tutorTurn(problem, `The student submitted the work below. Set step_verdict to:
 - "correct" only if they reached the final answer with valid reasoning;
 - "partial" if everything so far is right but unfinished;
 - "incorrect" if any step is wrong;
 - "no_attempt" if they asked for help or for the answer without trying.
-Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise ask one short question that guides their next step.${sureOf(confidence)}`,
+Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise ask one short question that guides their next step.`,
     `Student's work:\n${attempt}`, REPLY_SCHEMA, readVerdict);
 }
 
@@ -161,11 +152,11 @@ export function explainRequest(problem: Pick<Problem, "statement" | "plan" | "se
   const offTopic = lastTry
     ? "say in one short sentence what an explanation of this method would address, for example why a step is allowed"
     : "say in one short sentence what an explanation of this method needs to address, for example why a step is allowed; they get one more try";
-  return tutorTurn(problem, `${task} Grade three things separately. Score the reasoning, not the writing: equations, sketches, and imperfect English are fine. First write the assessment, then:
+  return tutorTurn(problem, `${task} Grade it on SOLO. Score the reasoning, not the writing: equations, sketches, and imperfect English are fine. First write the assessment, then:
 - engaged: true for a genuine attempt to explain this problem's method, even a weak or wrong one; false if it is blank, off-topic, a refusal, or only restates the answer;
-- error: the first mathematically false statement in it, in a few words, or null if every statement is true;
-- score: 1 = no relevant idea; 2 = one correct idea; 3 = several correct ideas that are not connected; 4 = ideas connected into a reason the method works.
-In tutor_message: if engaged is false, ${offTopic}. Otherwise, if there is an error, name it and give the true statement in one short sentence. Otherwise, if the score is 4, name what they connected in a few words; if not, name the missing connection in one short sentence. Ask no question.`,
+- error: the first false mathematical claim that affects the reasoning (a wrong rule, step, or result), in a few words, or null if there is none. Slips of notation or wording, like writing f' for f, don't count when the meaning is clear;
+- score, counting only correct ideas: 1 = no relevant idea; 2 = one correct idea, such as naming the rule; 3 = several correct ideas, or the steps listed in order, without saying why they work; 4 = ideas connected into a reason the method works; 5 = carried beyond this problem: when or why the method applies in general, or how it links to another kind of problem.
+In tutor_message, at most two short sentences: if engaged is false, ${offTopic}. Otherwise, if there is an error, name it and give the true statement; and if the score is below 4, say what would turn their steps into a reason, using this problem (for example, why a step is allowed or what a condition pins down). If the score is 4 or 5 and there's no error, name what they connected in a few words. Ask no question.`,
     `Student's explanation:\n${explanation}`, EXPLAIN_SCHEMA, readExplain);
 }
 
@@ -185,23 +176,23 @@ Do not reuse any of these problems:\n${used}`,
   };
 }
 
-export function transferEvaluateRequest(problem: Problem, twin: Twin, attempt: string, confidence: Rating | null): TutorTurn<VerdictReply> {
+export function transferEvaluateRequest(problem: Problem, twin: Twin, attempt: string): TutorTurn<VerdictReply> {
   return tutorTurn({ ...problem, statement: twin.statement, plan: twin.plan }, `This is an unassisted transfer check on a new problem. Set step_verdict:
 - "correct" only if they reached the final answer with valid reasoning;
 - "partial" if everything so far is right but unfinished;
 - "incorrect" if any step is wrong;
 - "no_attempt" if they asked for help or the answer without trying.
-Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise name the step to recheck in a few words, with no hint about how to fix it. A fresh problem comes next.${sureOf(confidence)}`,
+Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise name the step to recheck in a few words, with no hint about how to fix it. A fresh problem comes next.`,
     `Student's work:\n${attempt}`, REPLY_SCHEMA, readVerdict);
 }
 
-export function reviewEvaluateRequest(problem: Problem, attempt: string, confidence: Rating | null): TutorTurn<VerdictReply> {
+export function reviewEvaluateRequest(problem: Problem, attempt: string): TutorTurn<VerdictReply> {
   return tutorTurn(problem, `This is a spaced review of a problem type the student finished before. It is a single try with no hints. Set step_verdict:
 - "correct" only if they reached the final answer with valid reasoning;
 - "partial" if everything so far is right but unfinished;
 - "incorrect" if any step is wrong;
 - "no_attempt" if they asked for help or the answer without trying.
-Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise say in a few words which step went wrong, without giving the fix or the answer. The student can ask to see the solution.${sureOf(confidence)}`,
+Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise say in a few words which step went wrong, without giving the fix or the answer. The student can ask to see the solution.`,
     `Student's work:\n${attempt}`, REPLY_SCHEMA, readVerdict);
 }
 

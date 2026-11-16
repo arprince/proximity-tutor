@@ -14,8 +14,10 @@ const NOTE_LABELS: Record<NoteTag, string> = { hint: "Hint", solution: "Solution
 /** What each part of an explanation's grade asks for, in the learner's words. */
 const CRITERION_LABELS: Record<Criterion, string> = {
   engaged: "A real try at explaining it",
-  sound: "The math is right",
+  idea: "Names a key idea",
+  steps: "Explains the steps",
   connected: "Says why the method works",
+  beyond: "Says where else it applies",
 };
 
 const MARGIN = "ml-3 md:ml-8";
@@ -78,9 +80,6 @@ function Entry({ entry, isNew }: { entry: TranscriptEntry; isNew: boolean }) {
       return <TutorNote text={entry.text} tag={entry.tag} />;
     case "note":
       return <li className={cn(MARGIN, "text-sm text-pencil-soft")}>{entry.text}</li>;
-    case "sureButWrong":
-      // Sits under the reply that names the wrong step: the feeling of certainty is what to check.
-      return <li className={cn(MARGIN, "rounded-md border border-dashed border-not-quite px-3.5 py-2 text-sm text-not-quite")}>{entry.text}</li>;
     case "grade":
       return <Grade criteria={entry.criteria} />;
     case "problem":

@@ -87,7 +87,7 @@ function xpPossible(store: Store, a: AssignmentRecord, checks: readonly CheckSlo
 function explanationCounts(store: Store, a: AssignmentRecord): AssignmentSummary["explanations"] {
   const grades = store.assignmentEvents(a.id).flatMap((e) => (e.kind === "explanation" ? [criteriaMet(e.grade)] : []));
   const met = (c: Criterion) => grades.filter((g) => g[c]).length;
-  return { sent: grades.length, engaged: met("engaged"), sound: met("sound"), connected: met("connected") };
+  return { sent: grades.length, engaged: met("engaged"), idea: met("idea"), steps: met("steps"), connected: met("connected"), beyond: met("beyond") };
 }
 
 export function assignmentSummary(store: Store, a: AssignmentRecord): AssignmentSummary {
