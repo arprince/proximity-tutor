@@ -5,16 +5,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULTS, UPLOADS, WORKDIR } from "../src/config.ts";
 import { makeTextPdf, SAMPLE_HOMEWORK } from "../src/fixtures/pdf.ts";
-import { OpenCodeRunner } from "../src/runners/opencode.ts";
-import { run } from "../src/runners/process.ts";
+import { offeredModels, OpenCodeRunner } from "../src/runners/opencode.ts";
 import { runScenario } from "./scenario.ts";
 
 mkdirSync(UPLOADS, { recursive: true });
 const homework = join(UPLOADS, "homework.pdf");
 writeFileSync(homework, makeTextPdf(SAMPLE_HOMEWORK));
 
-const listed = await run("opencode", ["models", "opencode"], { cwd: WORKDIR, env: process.env, timeoutMs: 60_000 });
-const models = listed.stdout.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("opencode/"));
+const models = await offeredModels(WORKDIR);
 
 const rows: string[][] = [["model", "verdicts", "JSON 1st try", "leaks", "avg s", "reads PDF"]];
 for (const model of models) {

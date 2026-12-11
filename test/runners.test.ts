@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { codexArgs, parseCodexEvents } from "../src/runners/codex.ts";
+import { windowsLaunch } from "../src/runners/process.ts";
+import type { LaunchFiles } from "../src/runners/process.ts";
 import { must } from "./fixtures.ts";
 import { JSON_REPAIR, withJsonRetry } from "../src/runners/retry.ts";
 import type { TurnRequest, TurnResult } from "../src/runners/types.ts";
@@ -71,4 +73,64 @@ test("the reply schema meets OpenAI strict mode: every property is required", as
   const { REPLY_SCHEMA } = await import("../src/tutor/prompt.ts");
   assert.deepEqual([...REPLY_SCHEMA.required].sort(), Object.keys(REPLY_SCHEMA.properties).sort());
   assert.equal(REPLY_SCHEMA.additionalProperties, false);
+});
+
+/** What npm writes for `npm install -g @openai/codex` on Windows. */
+const NPM_LAUNCHER = String.raw`@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\node.exe" (
+  SET "_prog=%dp0%\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\@openai\codex\bin\codex.js" %*
+`;
+
+/** What pnpm writes for a global install. */
+const PNPM_LAUNCHER = String.raw`@SETLOCAL
+@IF EXIST "%~dp0\node.exe" (
+  "%~dp0\node.exe"  "%~dp0\global\5\node_modules\opencode-ai\bin\opencode" %*
+) ELSE (
+  @SET PATHEXT=%PATHEXT:;.JS;=;%
+  node  "%~dp0\global\5\node_modules\opencode-ai\bin\opencode" %*
+)
+`;
+
+function windowsDisk(files: Record<string, string>): LaunchFiles {
+  return { exists: (path) => path in files, read: (path) => must(files[path], path) };
+}
+
+const NPM = String.raw`C:\Users\ana\AppData\Roaming\npm`;
+const LOCAL = String.raw`C:\Users\ana\.local\bin`;
+const winEnv = { Path: `${LOCAL};"${NPM}"`, PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS" };
+
+test("on Windows, a CLI npm installed runs as the Node script its .cmd launcher points to", () => {
+  const disk = windowsDisk({ [`${NPM}\\codex.cmd`]: NPM_LAUNCHER, [`${NPM}\\codex`]: "#!/bin/sh" });
+  assert.deepEqual(windowsLaunch("codex", winEnv, disk), { file: process.execPath, args: [`${NPM}\\node_modules\\@openai\\codex\\bin\\codex.js`] });
+});
+
+test("on Windows, a pnpm launcher works the same way", () => {
+  const disk = windowsDisk({ [`${NPM}\\opencode.cmd`]: PNPM_LAUNCHER });
+  const env = { PATH: NPM, PATHEXT: ".EXE;.CMD" };
+  assert.deepEqual(windowsLaunch("opencode", env, disk), { file: process.execPath, args: [`${NPM}\\global\\5\\node_modules\\opencode-ai\\bin\\opencode`] });
+});
+
+test("on Windows, a program is started directly, from the first folder on PATH that has it", () => {
+  const disk = windowsDisk({ [`${LOCAL}\\claude.exe`]: "", [`${NPM}\\claude.cmd`]: NPM_LAUNCHER });
+  assert.deepEqual(windowsLaunch("claude", winEnv, disk), { file: `${LOCAL}\\claude.exe`, args: [] });
+});
+
+test("on Windows, a missing CLI is left to fail as not installed, and a .cmd that isn't a launcher says why", () => {
+  assert.deepEqual(windowsLaunch("codex", winEnv, windowsDisk({})), { file: "codex", args: [] });
+  const disk = windowsDisk({ [`${NPM}\\codex.cmd`]: "@echo off\r\ncodex-real.exe %*\r\n" });
+  assert.throws(() => windowsLaunch("codex", winEnv, disk), /isn't an npm launcher/);
 });

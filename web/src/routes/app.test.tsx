@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { api } from "@/api/client";
 import type { ConfidenceResult, ConfidenceView, ProblemView } from "@/lib/types";
-import { appState, assignment, goalMet, ownGoal, problem, problemSummary, stubApi, summary } from "@/test/fixtures";
+import { appState, assignment, goalMet, lessonView, ownGoal, problem, problemSummary, stubApi, summary } from "@/test/fixtures";
 import { renderApp } from "@/test/render-app";
 
 type Replies = Partial<typeof api>;
@@ -104,13 +104,13 @@ describe("working a problem", () => {
   });
 
   it("keeps a draft and its confidence through a hint", async () => {
-    const { user } = await atProblem({ move: () => Promise.resolve(problem({ hintLevel: 1, transcript: [{ role: "tutor", text: "Bring the exponent down.", tag: "hint" }] })) });
+    const { user } = await atProblem({ move: () => Promise.resolve(problem({ hintLevel: 1, transcript: [{ role: "tutor", text: "Bring the exponent down.", tag: "hint", level: 1 }] })) });
     await user.type(box(), "I think 2x");
     await user.click(screen.getByRole("radio", { name: "Fairly sure" }));
     await user.click(screen.getByRole("button", { name: "Get hint 1 of 3" }));
 
     expect(await screen.findByText("Bring the exponent down.")).toBeInTheDocument();
-    expect(screen.getByText("Hint")).toBeInTheDocument();
+    expect(screen.getByText("Hint 1 of 3: The Idea")).toBeInTheDocument();
     expect(box()).toHaveValue("I think 2x");
     expect(screen.getByRole("radio", { name: "Fairly sure" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Get hint 2 of 3" })).toBeInTheDocument();
@@ -192,7 +192,7 @@ describe("working a problem", () => {
     expect(await screen.findByText("Writing a Hint")).toBeInTheDocument();
     expect(await findBox()).toBeDisabled();
 
-    held.finish(problem({ hintLevel: 1, transcript: [{ role: "tutor", text: "Bring the exponent down.", tag: "hint" }] }));
+    held.finish(problem({ hintLevel: 1, transcript: [{ role: "tutor", text: "Bring the exponent down.", tag: "hint", level: 1 }] }));
     expect(await screen.findByText("Bring the exponent down.")).toBeInTheDocument();
   });
 
@@ -232,6 +232,21 @@ describe("working a problem", () => {
     await user.click(screen.getByRole("button", { name: "Skip explanation" }));
     expect(await screen.findByRole("heading", { name: "Solved on your own" })).toBeInTheDocument();
     expect(server.move).toHaveBeenCalledWith("p1", { kind: "skip-explanation" });
+  });
+
+  it("holds a hint back for a minute once the skill is past halfway, and says why", async () => {
+    const opensAt = new Date(Date.now() + 42_000).toISOString();
+    stubApi({ openProblem: () => Promise.resolve(problem({ hint: { status: "waiting", opensAt } })) });
+    renderApp();
+    const button = await screen.findByRole("button", { name: /^Hint 1 of 3 in 0:4[12]$/ });
+    expect(button).toBeDisabled();
+    expect(screen.getByText("You're past halfway on this skill, so hints wait a minute.")).toBeInTheDocument();
+  });
+
+  it("opens a faded hint once its minute is up", async () => {
+    stubApi({ openProblem: () => Promise.resolve(problem({ hint: { status: "waiting", opensAt: new Date(Date.now() - 1000).toISOString() } })) });
+    renderApp();
+    expect(await screen.findByRole("button", { name: "Get hint 1 of 3" })).toBeEnabled();
   });
 
   it("offers no hints on a Transfer Check", async () => {
@@ -314,15 +329,15 @@ describe("the progress and XP bars", () => {
 });
 
 describe("the homework list", () => {
+  const listed = (overrides: Parameters<typeof assignment>[0] = {}) =>
+    assignment({
+      problems: [problemSummary({ phase: "done" }), problemSummary({ id: "p2", position: 2, skill: "chain" }), problemSummary({ id: "p3", position: 3, kind: "discussion", skill: "discussion" })],
+      checks: [{ skill: "power", label: "Power rule", afterPosition: 1, status: "locked" }],
+      confidence: { start: { status: "done", ratings: { power: 2 } }, end: { status: "locked" }, lastPosition: 3 },
+      ...overrides,
+    });
   const list: Replies = {
-    assignment: () =>
-      Promise.resolve(
-        assignment({
-          problems: [problemSummary({ phase: "done" }), problemSummary({ id: "p2", position: 2, skill: "chain" }), problemSummary({ id: "p3", position: 3, kind: "discussion", skill: "discussion" })],
-          checks: [{ skill: "power", label: "Power rule", afterPosition: 1, status: "locked" }],
-          confidence: { start: { status: "done", ratings: { power: 2 } }, end: { status: "locked" }, lastPosition: 3 },
-        }),
-      ),
+    assignment: () => Promise.resolve(listed()),
     openProblem: (id) => Promise.resolve(problem({ id, position: 2 })),
   };
 
@@ -333,11 +348,35 @@ describe("the homework list", () => {
     expect(rows[0]).toContain("Solve at least one problem without hints");
     expect(rows[1]).toContain("Confidence Check");
     expect(rows[1]).toContain("Done");
-    expect(rows[2]).toContain("Problem 1, done");
+    expect(rows[2]).toContain("Problem 1, Power rule, done");
     expect(rows[3]).toContain("Opens after problem 1");
     expect(rows.at(-2)).toContain("Opens after problem 3");
     expect(rows.at(-1)).toContain("Wrap up this homework");
     expect(rows.some((row) => row?.includes("Ready"))).toBe(false);
+  });
+
+  it("colors each question type's rows to match its square and bar in the skills rail", async () => {
+    const skills = [{ id: "power", label: "Power rule", percent: 20 }, { id: "chain", label: "Chain rule", percent: 0 }];
+    await atProblem({ ...list, assignment: () => Promise.resolve(listed({ skills })) });
+    const nav = within(screen.getByRole("navigation", { name: "Homework" }));
+    const typeOf = (row: HTMLElement) => row.querySelector("[data-type]")?.getAttribute("data-type") ?? null;
+    const rows = nav.getAllByRole("listitem");
+    const row = (text: string): HTMLElement => {
+      const found = rows.find((r) => r.textContent.includes(text));
+      if (!found) throw new Error(`No row with ${text}`);
+      return found;
+    };
+
+    expect(typeOf(row("Problem 1"))).toBe("1");
+    expect(typeOf(row("Problem 2"))).toBe("2");
+    expect(typeOf(row("Transfer Check: Power rule")), "its TC mark and stripe wear the type's color").toBe("1");
+    expect(typeOf(row("Problem 3"))).toBeNull();
+    expect(typeOf(row("Goal"))).toBeNull();
+    expect(nav.getByRole("link", { name: /^Problem 2, Chain rule/ })).toBeInTheDocument();
+
+    const rail = within(screen.getByRole("complementary", { name: "Skills" }));
+    expect(rail.getByText("Power rule").closest("li")).toHaveAttribute("data-type", "1");
+    expect(rail.getByText("Chain rule").closest("li")).toHaveAttribute("data-type", "2");
   });
 
   it("keeps a closed Transfer Check shut", async () => {
@@ -786,5 +825,59 @@ describe("URLs", () => {
       expect(await screen.findByText("Not found.")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Back to start" })).toHaveAttribute("href", "/");
     });
+  });
+});
+
+describe("lesson notes", () => {
+  it("stay closed until asked for, then teach the problem's question type", async () => {
+    const { user, server } = await atProblem();
+    expect(screen.queryByText("The big idea")).not.toBeInTheDocument();
+    expect(server.lesson).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Show lesson notes" }));
+    expect(await screen.findByText("The big idea")).toBeInTheDocument();
+    expect(server.lesson).toHaveBeenCalledWith("a1", "power");
+    expect(screen.getByText("A power of x has a derivative you can write down without a limit.")).toBeInTheDocument();
+    expect(screen.getByText("Rules to know").nextElementSibling?.querySelector(".katex")).toBeInTheDocument();
+    expect(screen.getByText("Teaching and context for each question type. No answers to your problems.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Hide lesson notes" }));
+    expect(screen.queryByText("The big idea")).not.toBeInTheDocument();
+  });
+
+  it("open on the problem's own type, one type at a time, reading only the one that's open", async () => {
+    const server = stubApi({
+      assignment: () => Promise.resolve(assignment({ skills: [{ id: "limits", label: "Limits", percent: 0 }, { id: "power", label: "Power rule", percent: 20 }] })),
+      lesson: (_, skill) => Promise.resolve(lessonView({ skill, sections: [{ part: "idea", lines: [`About ${skill}.`] }] })),
+    });
+    const { user } = renderApp();
+    await findBox();
+    await user.click(screen.getByRole("button", { name: "Show lesson notes" }));
+    expect(await screen.findByText("About power.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Power rule" })).toHaveAttribute("aria-expanded", "true");
+    expect(server.lesson).not.toHaveBeenCalledWith("a1", "limits");
+
+    await user.click(screen.getByRole("button", { name: "Limits" }));
+    expect(await screen.findByText("About limits.")).toBeInTheDocument();
+    expect(screen.queryByText("About power.")).not.toBeInTheDocument();
+  });
+
+  it("offer another try when the notes can't be written", async () => {
+    let calls = 0;
+    stubApi({ lesson: () => (++calls === 1 ? Promise.reject(new Error("Couldn't write the notes for this question type. Try again.")) : Promise.resolve(lessonView())) });
+    const { user } = renderApp();
+    await findBox();
+    await user.click(screen.getByRole("button", { name: "Show lesson notes" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The big idea")).toBeInTheDocument();
+  });
+
+  it("are put away during a Transfer Check", async () => {
+    const server = stubApi({ openProblem: () => Promise.resolve(problem({ kind: "check", phase: "transfer" })) });
+    const { user } = renderApp();
+    expect(await screen.findByText("New problem 1 of 3.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show lesson notes" }));
+    expect(screen.getByText("Notes are put away during a Transfer Check, so it shows what you can do on your own.")).toBeInTheDocument();
+    expect(server.lesson).not.toHaveBeenCalled();
   });
 });

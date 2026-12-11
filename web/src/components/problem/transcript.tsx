@@ -6,10 +6,21 @@ import { CriteriaList } from "@/components/criteria-list";
 import { MathText } from "@/components/math-text";
 import { XpChip } from "@/components/xp";
 import { assertNever } from "@/lib/types";
-import type { Criterion, CriterionResult, NoteTag, TranscriptEntry } from "@/lib/types";
+import type { Criterion, CriterionResult, HintLevel, NoteTag, TranscriptEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const NOTE_LABELS: Record<NoteTag, string> = { hint: "Hint", solution: "Solution", notQuite: "Not Quite" };
+const NOTE_LABELS: Record<Exclude<NoteTag, "hint">, string> = { solution: "Solution", notQuite: "Not Quite" };
+
+/** What each hint on the ladder gives, so its label says what kind of help it is. */
+const HINT_KINDS: Record<HintLevel, string> = { 1: "The Idea", 2: "The Rule", 3: "A Simpler Example" };
+
+type TutorEntry = Extract<TranscriptEntry, { role: "tutor" }>;
+
+/** "Hint 2 of 3: The Rule", counted the way the hint button counts. */
+function noteLabel(entry: TutorEntry, maxHints: number): string | null {
+  if (entry.tag === "hint") return `Hint ${entry.level} of ${maxHints}: ${HINT_KINDS[entry.level]}`;
+  return entry.tag && NOTE_LABELS[entry.tag];
+}
 
 /** What each part of an explanation's grade asks for, in the learner's words. */
 const CRITERION_LABELS: Record<Criterion, string> = {
@@ -22,13 +33,14 @@ const CRITERION_LABELS: Record<Criterion, string> = {
 
 const MARGIN = "ml-3 md:ml-8";
 
-function TutorNote({ text, tag }: { text: string; tag: NoteTag | null }) {
-  const notQuite = tag === "notQuite";
+function TutorNote({ entry, maxHints }: { entry: TutorEntry; maxHints: number }) {
+  const label = noteLabel(entry, maxHints);
+  const notQuite = entry.tag === "notQuite";
   return (
     // Keeps the tutor's line breaks: solutions and worked examples are written one step per line.
     <li className={cn(MARGIN, "rounded-r-md border-l-[3px] border-ink bg-ink-wash px-3.5 py-2.5 whitespace-pre-line text-ink", notQuite && "border-not-quite")}>
-      {tag && <span className={cn("mb-0.5 block text-sm font-bold", notQuite && "text-not-quite")}>{NOTE_LABELS[tag]}</span>}
-      <MathText text={text} />
+      {label && <span className={cn("mb-0.5 block text-sm font-bold", notQuite && "text-not-quite")}>{label}</span>}
+      <MathText text={entry.text} />
     </li>
   );
 }
@@ -74,10 +86,10 @@ function Grade({ criteria }: { criteria: readonly CriterionResult[] }) {
   );
 }
 
-function Entry({ entry, isNew }: { entry: TranscriptEntry; isNew: boolean }) {
+function Entry({ entry, isNew, maxHints }: { entry: TranscriptEntry; isNew: boolean; maxHints: number }) {
   switch (entry.role) {
     case "tutor":
-      return <TutorNote text={entry.text} tag={entry.tag} />;
+      return <TutorNote entry={entry} maxHints={maxHints} />;
     case "note":
       return <li className={cn(MARGIN, "text-sm text-pencil-soft")}>{entry.text}</li>;
     case "grade":
@@ -101,12 +113,12 @@ function Entry({ entry, isNew }: { entry: TranscriptEntry; isNew: boolean }) {
   }
 }
 
-export function Transcript({ entries }: { entries: readonly TranscriptEntry[] }) {
+export function Transcript({ entries, maxHints }: { entries: readonly TranscriptEntry[]; maxHints: number }) {
   const [openedWith] = useState(entries.length);
   return (
     <ol aria-live="polite" className="mb-6 grid max-w-[72ch] gap-3.5">
       {entries.map((entry, i) => (
-        <Entry key={i} entry={entry} isNew={i >= openedWith} />
+        <Entry key={i} entry={entry} isNew={i >= openedWith} maxHints={maxHints} />
       ))}
     </ol>
   );

@@ -17,6 +17,21 @@ test("homework becomes stored problems, sorted into the question types the tutor
   ]);
 });
 
+test("a problem's own number is left off its statement, since the list numbers problems itself", async () => {
+  const { problems } = await setup({
+    looks_like_homework: true,
+    note: null,
+    title: "HW",
+    skills: [{ id: "power", label: "Power rule" }],
+    problems: [
+      { statement: "1. Find \\(\\frac{d}{dx} x^5\\).", gradable: true, skill: "power" },
+      { statement: " 12) Differentiate x^7.", gradable: true, skill: "power" },
+      { statement: "3.5 meters of rope is cut in two. Find the derivative of x^2.", gradable: true, skill: "power" },
+    ],
+  });
+  assert.deepEqual(problems.map((p) => p.statement), ["Find \\(\\frac{d}{dx} x^5\\).", "Differentiate x^7.", "3.5 meters of rope is cut in two. Find the derivative of x^2."]);
+});
+
 test("a question with no definite answer is kept, marked as not scored, and still discussed Socratically", async () => {
   const { store, tutor, runner, problems, assignmentId } = await setup({
     looks_like_homework: false,
@@ -28,8 +43,7 @@ test("a question with no definite answer is kept, marked as not scored, and stil
       { statement: "In what year was it published?", gradable: true, skill: "facts" },
     ],
   });
-  assert.match(must(must(store.assignment(assignmentId)).notice), /didn't look like homework \(it looks like a reading guide\)/);
-  assert.match(must(must(store.assignment(assignmentId)).notice), /One question has no single right answer, so it isn't scored/);
+  assert.equal(must(store.assignment(assignmentId)).notice, "This didn't look like homework (it looks like a reading guide), so these are the questions it asks.", "an unscored question isn't announced");
   const opinion = must(problems[0]);
   assert.deepEqual(problems.map((p) => p.kind), ["discussion", "homework"]);
   assert.deepEqual(tutor.skills(assignmentId).map((s) => s.id), ["problems"], "discussion questions aren't a skill");

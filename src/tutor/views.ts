@@ -7,11 +7,12 @@ import type { RunnerId, RunnerStatus } from "../runners/types.ts";
 import type { GoalId, GoalStatus } from "../store/records.ts";
 import type { Call, ConfidenceStage, Rating, Ratings } from "./calibration.ts";
 import type { Criterion } from "./explanation.ts";
+import type { LessonPart } from "./lesson.ts";
 import type { ReflectionGrade, ReflectionPart } from "./reflection.ts";
-import type { HintsUsed, Phase, ProblemKind } from "./policy.ts";
+import type { HintLevel, HintsUsed, Phase, ProblemKind } from "./policy.ts";
 import type { XpSection } from "./xp.ts";
 
-export type { ConfidenceStage, Criterion, GoalId, Phase, ProblemKind, Rating, Ratings, ReflectionGrade, ReflectionPart, RunnerStatus, XpSection };
+export type { ConfidenceStage, Criterion, GoalId, HintLevel, LessonPart, Phase, ProblemKind, Rating, Ratings, ReflectionGrade, ReflectionPart, RunnerStatus, XpSection };
 
 export interface Calibration {
   calibrated: number;
@@ -46,7 +47,9 @@ export interface CriterionResult {
 
 export type TranscriptEntry =
   /** `tag` is null on a reply that answers something else, like an explanation. */
-  | { role: "tutor"; text: string; tag: NoteTag | null }
+  | { role: "tutor"; text: string; tag: Exclude<NoteTag, "hint"> | null }
+  /** A hint knows its place on the ladder, so its label can say what kind of help it is. */
+  | { role: "tutor"; text: string; tag: "hint"; level: HintLevel }
   /** `xp` is what the step earned, 0 for nothing. */
   | { role: "learner"; text: string; xp: number }
   /** How an explanation was graded, part by part. */
@@ -60,6 +63,12 @@ export type TranscriptEntry =
  */
 export type Outcome = "open" | "solo" | "helped" | "missed" | "unscored";
 
+/**
+ * The next hint: none to give here, open now, or held back until a time. `faded` says the skill bar
+ * is past halfway, so each hint waits a minute after the problem opens or an answer is sent.
+ */
+export type HintSlot = { status: "none" } | { status: "open"; faded: boolean } | { status: "waiting"; opensAt: string };
+
 export interface ProblemView {
   id: string;
   kind: ProblemKind;
@@ -70,7 +79,7 @@ export interface ProblemView {
   phase: Phase;
   hintLevel: HintsUsed;
   maxHints: number;
-  hintAvailable: boolean;
+  hint: HintSlot;
   revealAvailable: boolean;
   outcome: Outcome;
   /** A Transfer Check a homework problem had of its own, before they moved into the list. */
@@ -133,6 +142,13 @@ export interface ConfidenceView {
 }
 
 export type ProblemSummary = Pick<ProblemView, "id" | "position" | "kind" | "statement" | "skill" | "phase">;
+
+/** A question type's lesson notes: teaching and context only, with no line that states one of this homework's results. */
+export interface LessonView {
+  skill: string;
+  label: string;
+  sections: { part: LessonPart; lines: string[] }[];
+}
 
 export interface SkillBar {
   id: string;

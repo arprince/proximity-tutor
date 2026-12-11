@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { NOTES_WIDTH } from "@/components/page-grid";
 import { Progress } from "@/components/ui/progress";
 import { useCountUp } from "@/hooks/use-count-up";
 import type { AssignmentView } from "@/lib/types";
@@ -63,7 +64,7 @@ function XpMeter({ earned, possible }: AssignmentView["xp"]) {
 export function HomeworkMeters({ homework }: { homework: AssignmentView }) {
   return (
     <footer aria-label="Homework progress" className="fixed inset-x-0 bottom-0 z-10 border-t bg-surface">
-      <div className="mx-auto grid max-w-[1380px] gap-1.5 px-4 py-2.5 md:px-6">
+      <div className={cn("mx-auto grid max-w-[1380px] gap-1.5 px-4 py-2.5 md:px-6", NOTES_WIDTH)}>
         <ItemsMeter {...homework.progress} />
         <XpMeter {...homework.xp} />
       </div>

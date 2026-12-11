@@ -1,0 +1,8 @@
+# The image builds from source, like a fresh download.
+.git
+node_modules
+web/node_modules
+dist
+.node
+.node-download
+*.log

@@ -8,8 +8,10 @@ import { Notice } from "@/components/notice";
 import { Composer } from "@/components/problem/composer";
 import { Thinking } from "@/components/problem/thinking";
 import { Transcript } from "@/components/problem/transcript";
+import { TypeSwatch } from "@/components/type-swatch";
 import { Badge } from "@/components/ui/badge";
 import { useHomework, useRouteParam } from "@/hooks/use-route-data";
+import { questionType } from "@/lib/type-colors";
 import type { ProblemView } from "@/lib/types";
 
 const THINKING: Record<MoveKind, string> = {
@@ -40,23 +42,28 @@ function Problem({ problemId }: { problemId: string }) {
   const homework = useHomework();
   const { pending } = useProblemMove(view);
   const discussion = view.kind === "discussion";
+  const type = discussion ? null : questionType(homework.skills, view.skill);
   return (
     <>
       <div className="mb-2.5 flex items-baseline gap-3 text-label text-pencil-soft">
         <span>{where(view, homework.problems.length)}</span>
         <Badge variant="outline" className="bg-surface px-2.5 text-label font-normal text-pencil-soft">
+          {type && <TypeSwatch slot={type.slot} />}
           {discussion ? "Not scored" : view.skillLabel}
         </Badge>
       </div>
-      <p className="mb-5 max-w-[68ch] border-b-2 border-pencil pb-5 text-lg leading-normal md:text-xl md:leading-normal">
-        <MathText text={view.statement} />
-      </p>
+      {/* The rule ends where the answer box does. */}
+      <div className="mb-5 max-w-[72ch] border-b-2 border-pencil pb-5">
+        <p className="text-lg leading-normal md:text-xl md:leading-normal">
+          <MathText text={view.statement} />
+        </p>
+      </div>
       {discussion && (
         <Notice className="mb-5">
           This question doesn't have one right answer, so it isn't part of the game: no XP, skill, or Transfer Check. The tutor will still ask questions to help you think it through.
         </Notice>
       )}
-      <Transcript entries={view.transcript} />
+      <Transcript entries={view.transcript} maxHints={view.maxHints} />
       {pending && <Thinking label={THINKING[pending.kind]} className="mb-5 ml-3 md:ml-8" />}
       <Composer view={view} />
     </>

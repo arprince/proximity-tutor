@@ -5,6 +5,8 @@ import { isRecord, oneOf, parseJson, stringOr, strings } from "../narrow.ts";
 import { CALLS, CONFIDENCE_STAGES, readRating } from "../tutor/calibration.ts";
 import type { Call, ConfidenceStage, Rating, Ratings } from "../tutor/calibration.ts";
 import type { ExplanationGrade } from "../tutor/explanation.ts";
+import { readStoredLesson } from "../tutor/lesson.ts";
+import type { Lesson } from "../tutor/lesson.ts";
 import type { ReflectionGrade } from "../tutor/reflection.ts";
 import { HINT_LEVELS, initialState, PHASES, PROBLEM_KINDS, readSoloLevel, VERDICTS } from "../tutor/policy.ts";
 import type { HintLevel, HintsUsed, HomeworkKind, ProblemKind, ProblemState, Verdict } from "../tutor/policy.ts";
@@ -150,6 +152,9 @@ export function readTwin(value: unknown): Twin | null {
 }
 
 const storedJson = (value: unknown): unknown => (typeof value === "string" ? parseJson(value) : null);
+
+/** A skills row's lesson notes, or null until the tutor writes them. */
+export const toLesson = (r: Record<string, unknown> | undefined): Lesson | null => (r ? readStoredLesson(storedJson(r.lesson)) : null);
 const count = (value: unknown): number => (typeof value === "number" && value >= 0 ? value : 0);
 const flag = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { must } from "./fixtures.ts";
 import { DEFAULT_BKT, evidenceWeight, HELPED_WEIGHTS, MASTERED, masteryPercent, updateMastery } from "../src/tutor/bkt.ts";
 import { findLeak, normalizeMath } from "../src/tutor/leak.ts";
-import { apply, HINT_WAIT_MS, hintAvailable, initialState, MAX_HINT_LEVEL, revealAvailable } from "../src/tutor/policy.ts";
+import { apply, HINT_WAITS, hintAvailable, initialState, MAX_HINT_LEVEL, revealAvailable } from "../src/tutor/policy.ts";
 import type { ProblemState, SoloLevel, TutorEvent } from "../src/tutor/policy.ts";
 import type { Problem } from "../src/store.ts";
 import { criteriaMet } from "../src/tutor/explanation.ts";
@@ -12,9 +12,9 @@ import { XP, xpFor } from "../src/tutor/xp.ts";
 
 const run = (events: TutorEvent[], state: ProblemState = initialState()) => events.reduce(apply, state);
 
-test("hints are open right away, and a configured wait is measured from the last answer", () => {
+test("hints are open right away while a skill is new, and a wait is measured from the last answer", () => {
   const fresh = initialState();
-  assert.equal(HINT_WAIT_MS, 0);
+  assert.deepEqual(HINT_WAITS, { learning: 0, practiced: 60_000 });
   assert.equal(hintAvailable(fresh), true, "no wait by default");
   assert.equal(hintAvailable(fresh, 0, 60_000), false, "a wait, if one is set, holds the hint back");
   assert.equal(hintAvailable(run([{ kind: "attempt", verdict: "incorrect" }]), 60_000, 60_000), true);
@@ -125,7 +125,7 @@ test("help still raises mastery, by less the more help it took, and a miss while
 test("a discussion question has no answer to check: the learner talks it through, then marks it done", () => {
   const fresh = initialState("discussion");
   assert.equal(fresh.phase, "discuss");
-  assert.equal(hintAvailable(fresh, HINT_WAIT_MS), false);
+  assert.equal(hintAvailable(fresh, HINT_WAITS.learning), false);
   assert.throws(() => apply(fresh, { kind: "attempt", verdict: "correct" }));
   const talked = apply(fresh, { kind: "discuss" });
   assert.equal(talked.phase, "discuss");
@@ -175,9 +175,9 @@ test("the transfer check closes on an unassisted solve, or after the last varian
 });
 
 test("hints are never available during the transfer check or a review", () => {
-  assert.equal(hintAvailable(atTransfer(), HINT_WAIT_MS), false);
+  assert.equal(hintAvailable(atTransfer(), HINT_WAITS.learning), false);
   const review = apply(initialState("review"), { kind: "attempt", verdict: "incorrect" });
-  assert.equal(hintAvailable(initialState("review"), HINT_WAIT_MS), false);
+  assert.equal(hintAvailable(initialState("review"), HINT_WAITS.learning), false);
   assert.equal(revealAvailable(initialState("review")), false);
   assert.deepEqual([review.phase, review.solvedIndependently], ["done", false], "a review is one try");
 });
@@ -252,7 +252,13 @@ test("every tutoring move keeps the same system prompt and carries its own conte
     assert.equal(req.sessionId, "s");
     assert.match(req.message, /\[This turn\]/);
   }
-  assert.match(must(requests[1]).message, /State the rule or fact that fills the gap/);
+  for (const graded of [requests[0], requests[4], requests[5]]) {
+    assert.match(must(graded).message, /A right final answer with no work shown is correct, even if the problem says to show work/, "homework, checks and reviews grade alike");
+  }
+  assert.match(must(requests[1]).message, /Give the rule or fact that fills the gap/);
+  assert.match(must(requests[1]).message, /Point to the exact spot/, "a hint says where to look");
+  assert.match(must(requests[1]).message, /say what it means in a few words/, "and explains any term it uses");
+  assert.match(must(requests[1]).message, /don't repeat what your earlier replies/, "and adds something new");
   assert.match(must(requests[1]).message, /specific knowledge the student's work shows they are missing/, "a hint starts from what the student lacks");
   assert.match(must(requests[1]).message, /don't ask any questions/);
   assert.equal(must(requests[1]).schema, moves.HINT_SCHEMA);

@@ -76,6 +76,43 @@ Group the gradable problems into question types: kinds of problem solved the sam
   };
 }
 
+const lines = (description: string): JsonSchema => ({ type: "array", items: { type: "string" }, description });
+
+/** Lesson notes, one list per part, in the order lesson.ts explains; `readLesson` there reads the reply. */
+export const LESSON_SCHEMA = object({
+  builds: lines("1 sentence: the earlier idea or skill this rests on, put as something to recall, so the student starts from what they already know."),
+  idea: lines("2 or 3 short sentences in all: what this kind of problem asks for, and why its method works."),
+  spot: lines("2 or 3 signs that a problem is this kind, from what it asks rather than how it looks."),
+  rules: lines("2 to 4 rules, definitions, or facts it uses, each in general form with letters, and when it applies."),
+  pitfalls: lines("2 or 3 mistakes students really make on this type: the mistake, why it's tempting, and a quick check that catches it."),
+  transfer: lines("1 or 2 sentences: where else the same idea applies, in later topics or outside math class."),
+});
+
+/** Notes that teach a question type. The homework's statements only set the level; nothing is solved. */
+export function lessonRequest(label: string, statements: readonly string[]): TurnRequest {
+  const listed = statements.map((statement, i) => `${i + 1}. ${statement}`).join("\n");
+  return {
+    sessionId: null,
+    system: "You write short study notes that teach one kind of problem. You never solve, work, or answer any specific problem.",
+    message: `Write study notes for the question type "${label}", for a student about to practice it with a tutor who won't give answers.
+Teach the ideas and their context only:
+- No worked examples, sample problems, or answers, and no step-by-step method: planning the approach is the student's work.
+- Don't solve, simplify, or mention the homework problems below, and don't use their functions or numbers. They only show the level to write for.
+- State each rule in general form, with letters rather than numbers. Write math in LaTeX between \\( and \\).
+Write for someone meeting this for the first time:
+- Talk to the student as "you", in plain words, one or two short sentences per line.
+- Define a term the first time you use it, and don't skip a step an expert would find obvious.
+- Say why before how: the reason a rule works is what makes it stick.
+- For each mistake, give a check the student can run on their own work, never the right result.
+- Leave out history, trivia, and anything they won't use on this type.
+
+Homework problems of this type (don't solve them):
+${listed}`,
+    files: [],
+    schema: LESSON_SCHEMA,
+  };
+}
+
 export function planRequest(problem: Problem): TurnRequest {
   return {
     sessionId: null,
@@ -89,13 +126,19 @@ export function planRequest(problem: Problem): TurnRequest {
   };
 }
 
-export function evaluateRequest(problem: Problem, attempt: string): TutorTurn<VerdictReply> {
-  return tutorTurn(problem, `The student submitted the work below. Set step_verdict to:
-- "correct" only if they reached the final answer with valid reasoning;
-- "partial" if everything so far is right but unfinished;
-- "incorrect" if any step is wrong;
+// One grading standard for homework, Transfer Checks and reviews. A right answer with no work shown
+// is correct: sheets often say "show your work", and with "correct only with valid reasoning" the
+// model once marked a bare right answer "partial", which shows as Not Quite and costs the first try.
+const VERDICT_RULES = `Set step_verdict to:
+- "correct" if the final answer is right, in any equivalent form, and nothing in the work shown is wrong. A right final answer with no work shown is correct, even if the problem says to show work;
+- "partial" if everything so far is right but the final answer isn't reached yet;
+- "incorrect" if any step or the final answer is wrong;
 - "no_attempt" if they asked for help or for the answer without trying.
-Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise ask one short question that guides their next step.`,
+Set misconception to the idea behind an error, or null.`;
+
+export function evaluateRequest(problem: Problem, attempt: string): TutorTurn<VerdictReply> {
+  return tutorTurn(problem, `The student submitted the work below. ${VERDICT_RULES}
+In tutor_message: if correct, write only "Correct."; otherwise ask one short question that guides their next step.`,
     `Student's work:\n${attempt}`, REPLY_SCHEMA, readVerdict);
 }
 
@@ -105,22 +148,31 @@ export const HINT_SCHEMA = object({
   tutor_message: { type: "string" },
 });
 
-/** Each level fills the same gap a little more fully. */
+/**
+ * Each level fills the same gap a little more fully. The page labels them "The Idea", "The Rule",
+ * and "A Simpler Example" (transcript.tsx), so each must be that kind of help.
+ */
 export const HINT_GUIDANCE: Record<HintLevel, string> = {
-  1: "Name the missing idea in plain words, in one short sentence, without saying how to use it here.",
-  2: "State the rule or fact that fills the gap and where in this problem it applies, in one or two short sentences, without doing the step.",
-  3: "Show the missing idea on a much simpler example with different numbers, in two or three short lines, then tell the student to use it on their problem.",
+  1: "Say what idea is missing and where in their work it matters (if they haven't started, which part of the problem to start from), in one or two short sentences. Don't give the rule or formula yet.",
+  2: "Give the rule or fact that fills the gap, written out in general form, then say where in this problem to use it and what it lets them do, in two short sentences at most. Don't do the step.",
+  3: "Work a much simpler example with different numbers in at most four steps, one short line each, starting with a few words that say what the step does. Each line's math must be complete and correct on its own. End with one sentence telling the student to do the same on their problem.",
 };
 
 /**
  * Hints target what the student lacks rather than walking them to the answer, and they never ask
  * questions (TA decisions): a hint is help the student asked for, not another thing to answer.
+ * They're written to be read once, quickly, by someone stuck: anchored to their own work, in
+ * everyday words, and never repeating an earlier reply (the Dec 10 rewrite; see CONTEXT.md).
  */
-const HINT_RULES = "Keep it simple: one idea, plain words. Don't do the student's next step, don't state any result from your private solution, and don't ask any questions.";
+const HINT_RULES = `Write it for a stuck student reading quickly:
+- Talk to them as "you", in full sentences and everyday words. If you use a math term they may not know, say what it means in a few words.
+- Point to the exact spot you mean in their work or the problem, by naming it (for example "the step where you split the fraction"), so they know where to look.
+- Add something new: don't repeat what your earlier replies on this problem already said.
+- Keep to one idea. Don't do their next step, don't state any result from your private solution, and don't ask any questions.`;
 
 export function hintRequest(problem: Problem, level: HintLevel, errors: readonly string[]): TutorTurn<HintReply> {
   const noted = errors.length ? `\nErrors already noted in their work: ${errors.join("; ")}` : "";
-  return tutorTurn(problem, `Hint ${level} of ${MAX_HINT_LEVEL}. First, in gap, work out the specific knowledge the student's work shows they are missing: a rule, a definition, a skipped step, or a misconception. If they haven't written anything yet, the gap is how to start. Then write a hint that supplies only that piece. ${HINT_GUIDANCE[level]} ${HINT_RULES}${noted}`,
+  return tutorTurn(problem, `Hint ${level} of ${MAX_HINT_LEVEL}. First, in gap, work out the specific knowledge the student's work shows they are missing: a rule, a definition, a skipped step, or a misconception. If they haven't written anything yet, the gap is how to start. Then write a hint that supplies only that piece. ${HINT_GUIDANCE[level]}\n${HINT_RULES}${noted}`,
     "The student asked for a hint.", HINT_SCHEMA, readHint);
 }
 
@@ -177,22 +229,14 @@ Do not reuse any of these problems:\n${used}`,
 }
 
 export function transferEvaluateRequest(problem: Problem, twin: Twin, attempt: string): TutorTurn<VerdictReply> {
-  return tutorTurn({ ...problem, statement: twin.statement, plan: twin.plan }, `This is an unassisted transfer check on a new problem. Set step_verdict:
-- "correct" only if they reached the final answer with valid reasoning;
-- "partial" if everything so far is right but unfinished;
-- "incorrect" if any step is wrong;
-- "no_attempt" if they asked for help or the answer without trying.
-Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise name the step to recheck in a few words, with no hint about how to fix it. A fresh problem comes next.`,
+  return tutorTurn({ ...problem, statement: twin.statement, plan: twin.plan }, `This is an unassisted transfer check on a new problem. ${VERDICT_RULES}
+In tutor_message: if correct, write only "Correct."; otherwise name the step to recheck in a few words, with no hint about how to fix it. A fresh problem comes next.`,
     `Student's work:\n${attempt}`, REPLY_SCHEMA, readVerdict);
 }
 
 export function reviewEvaluateRequest(problem: Problem, attempt: string): TutorTurn<VerdictReply> {
-  return tutorTurn(problem, `This is a spaced review of a problem type the student finished before. It is a single try with no hints. Set step_verdict:
-- "correct" only if they reached the final answer with valid reasoning;
-- "partial" if everything so far is right but unfinished;
-- "incorrect" if any step is wrong;
-- "no_attempt" if they asked for help or the answer without trying.
-Set misconception to the idea behind an error, or null. In tutor_message: if correct, write only "Correct."; otherwise say in a few words which step went wrong, without giving the fix or the answer. The student can ask to see the solution.`,
+  return tutorTurn(problem, `This is a spaced review of a problem type the student finished before. It is a single try with no hints. ${VERDICT_RULES}
+In tutor_message: if correct, write only "Correct."; otherwise say in a few words which step went wrong, without giving the fix or the answer. The student can ask to see the solution.`,
     `Student's work:\n${attempt}`, REPLY_SCHEMA, readVerdict);
 }
 

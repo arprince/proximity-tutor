@@ -1,0 +1,3 @@
+# Windows runs .cmd files with CRLF line endings; the shell scripts need LF on macOS and Linux.
+*.cmd text eol=crlf
+*.sh text eol=lf

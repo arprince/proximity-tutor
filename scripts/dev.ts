@@ -3,9 +3,10 @@
 
 import { spawn } from "node:child_process";
 
+// Both run on this Node directly: on Windows, `npx` is a .cmd file that spawn can't start.
 const children = [
-  spawn("node", ["--disable-warning=ExperimentalWarning", "--watch", "src/server.ts"], { stdio: "inherit" }),
-  spawn("npx", ["vite"], { stdio: "inherit" }),
+  spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--watch", "src/server.ts"], { stdio: "inherit" }),
+  spawn(process.execPath, ["node_modules/vite/bin/vite.js"], { stdio: "inherit" }),
 ];
 
 function stop(): void {

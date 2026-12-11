@@ -13,21 +13,62 @@ import { check, graded, LIMIT, PLAN, POWER, must, setup, solve, solveAfterMistak
 const textOf = (entry: TranscriptEntry | undefined): string => (entry && "text" in entry ? entry.text : "");
 
 test("a hint opens a set time after the problem opens, and each answer restarts the wait", async () => {
-  const { tutor, runner, problemId } = await setup(undefined, 40);
+  const { tutor, runner, problemId } = await setup(undefined, { learning: 40, practiced: 40 });
   const p = { id: problemId };
   let view = await tutor.open(p.id);
-  assert.equal(view.hintAvailable, false);
+  assert.equal(view.hint.status, "waiting");
   await assert.rejects(tutor.hint(p.id), /a minute after your last answer/);
   await sleep(60);
-  assert.equal(tutor.view(p.id).hintAvailable, true);
+  assert.equal(tutor.view(p.id).hint.status, "open");
 
   runner.tutorReplies.push(verdict("incorrect"));
   view = await tutor.attempt(p.id, "3x^2", null);
-  assert.equal(view.hintAvailable, false, "the answer restarted the wait");
+  assert.equal(view.hint.status, "waiting", "the answer restarted the wait");
   await sleep(60);
   view = await tutor.hint(p.id);
   assert.equal(view.hintLevel, 1);
-  assert.equal(view.hintAvailable, true, "taking a hint doesn't restart it; only answers do");
+  assert.equal(view.hint.status, "open", "taking a hint doesn't restart it; only answers do");
+});
+
+test("hints fade: open right away while a skill is new, and wait once its bar is past halfway", async () => {
+  const { tutor, store, problemId } = await setup(undefined, { learning: 0, practiced: 60_000 });
+  const view = await tutor.open(problemId);
+  assert.deepEqual(view.hint, { status: "open", faded: false });
+
+  const skill = view.skill;
+  // Halfway exactly still counts as new; just past it, the wait starts from opening the problem.
+  store.setMastery(skill, 0.2 + 0.5 * (0.95 - 0.2));
+  assert.deepEqual(tutor.view(problemId).hint, { status: "open", faded: false });
+  store.setMastery(skill, 0.7);
+  const waiting = tutor.view(problemId).hint;
+  assert.equal(waiting.status, "waiting");
+  if (waiting.status === "waiting") assert.ok(Date.parse(waiting.opensAt) - Date.now() > 50_000, "about a minute from opening");
+  await assert.rejects(tutor.hint(problemId), /a minute after your last answer/);
+});
+
+test("one first-try answer carries a new skill past halfway, so the next problem of that type makes its hint wait", async () => {
+  const { tutor, runner, problems } = await setup(undefined, { learning: 0, practiced: 60_000 });
+  const [other, first, next] = [must(problems[0]), must(problems[1]), must(problems[2])];
+  assert.equal(first.skill, next.skill);
+  assert.deepEqual((await tutor.open(next.id)).hint, { status: "open", faded: false }, "a new skill's hint is ready at once");
+
+  await solve(tutor, runner, first.id);
+  assert.equal(tutor.view(next.id).hint.status, "waiting", "the same type now waits, counted from opening");
+  assert.deepEqual((await tutor.open(other.id)).hint, { status: "open", faded: false }, "another type is still new");
+});
+
+test("a problem looked at early doesn't use up its minute: work on another problem restarts the wait", async () => {
+  const { tutor, runner, store, problems } = await setup(undefined, { learning: 0, practiced: 60_000 });
+  const [first, next] = [must(problems[1]), must(problems[2])];
+  await tutor.open(next.id);
+  // A peek two minutes ago, while the skill was still new: that minute has long run out.
+  store.updateProblem(next.id, { openedAt: new Date(Date.now() - 120_000).toISOString() });
+
+  const answered = Date.now();
+  await solve(tutor, runner, first.id);
+  const hint = tutor.view(next.id).hint;
+  assert.equal(hint.status, "waiting", "the minute starts again from the answer on the other problem");
+  if (hint.status === "waiting") assert.ok(Date.parse(hint.opensAt) - answered >= 59_000);
 });
 
 test("the explanation is optional: skipping it finishes the problem without its XP", async () => {
@@ -71,14 +112,14 @@ test("a full pass: attempt first, free hints, solve, then one explanation finish
   runner.tutorReplies.push(verdict("incorrect", "Powers don't distribute over sums. What is (x+h)(x+h)?"));
   let view = await tutor.attempt(problemId, "3x^2 + 3h^2", 2);
   assert.equal(store.totalXp(), 0, "a wrong answer earns no XP");
-  assert.equal(view.hintAvailable, true);
+  assert.deepEqual(view.hint, { status: "open", faded: false });
   assert.deepEqual(view.transcript.at(-1), { role: "tutor", text: "Powers don't distribute over sums. What is (x+h)(x+h)?", tag: "notQuite" });
 
   runner.tutorReplies.push({ gap: "How to expand a squared binomial.", tutor_message: "Expand (x+h)^2 first." });
   view = await tutor.hint(problemId);
   assert.equal(view.hintLevel, 1);
   assert.equal(store.totalXp(), 0, "hints cost nothing");
-  assert.deepEqual(view.transcript.at(-1), { role: "tutor", text: "Expand (x+h)^2 first.", tag: "hint" });
+  assert.deepEqual(view.transcript.at(-1), { role: "tutor", text: "Expand (x+h)^2 first.", tag: "hint", level: 1 });
   assert.ok(!view.transcript.some((e) => /Asked for hint/.test(textOf(e))), "the Hint label replaces the request line");
   const hint = must(store.events(problemId).find((e) => e.kind === "hint"));
   assert.deepEqual(hint.kind === "hint" && [hint.level, hint.gap], [1, "How to expand a squared binomial."], "the diagnosed gap is kept");

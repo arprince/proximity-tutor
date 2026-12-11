@@ -1,6 +1,6 @@
 // Every request the page makes. Nothing else calls fetch.
 
-import type { AppState, AssignmentSummary, AssignmentView, ConfidenceStage, GoalChoice, HomeworkUpload, ProblemKind, ProblemView, Rating, Ratings, RunnerId } from "@/lib/types";
+import type { AppState, AssignmentSummary, AssignmentView, ConfidenceStage, GoalChoice, HomeworkUpload, LessonView, ProblemKind, ProblemView, Rating, Ratings, RunnerId } from "@/lib/types";
 
 /** One thing a learner can do on a problem. The shape of each is what its route expects. `confidence` is null when unrated. */
 export type Move =
@@ -39,6 +39,7 @@ export const api = {
   state: () => request<AppState>("/api/state", GET),
   assignment: (id: string) => request<AssignmentView>(`/api/assignments/${id}`, GET),
   summary: (id: string) => request<AssignmentSummary>(`/api/assignments/${id}/summary`, GET),
+  lesson: (id: string, skill: string) => request<LessonView>(`/api/assignments/${id}/lessons/${skill}`, GET),
   addHomework: (upload: HomeworkUpload) => request<{ id: string }>("/api/assignments", post(upload)),
   setGoal: (id: string, choice: GoalChoice) => request<AssignmentView>(`/api/assignments/${id}/goal`, post(choice)),
   checkOwnGoal: (id: string, met: boolean) => request<AssignmentSummary>(`/api/assignments/${id}/goal-check`, post({ met })),

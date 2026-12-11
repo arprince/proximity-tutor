@@ -37,9 +37,13 @@ export function chooseModel(offered: string[], preferred: readonly string[]): st
   return preferred.find((m) => offered.includes(m)) ?? offered.find((m) => m.endsWith("-free")) ?? null;
 }
 
-/** Lists the models OpenCode's own provider offers right now; the free lineup changes often. */
+/**
+ * Lists the models OpenCode's own provider offers right now; the free lineup changes often.
+ * `--refresh` asks models.dev, because a first run otherwise lists the copy bundled with opencode,
+ * and a model picked from that may be gone ("Unexpected server error" on every turn).
+ */
 export async function offeredModels(workdir: string): Promise<string[]> {
-  const res = await run("opencode", ["models", "opencode"], { cwd: workdir, env: process.env, timeoutMs: 60_000 });
+  const res = await run("opencode", ["models", "opencode", "--refresh"], { cwd: workdir, env: process.env, timeoutMs: 60_000 });
   return res.stdout.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("opencode/"));
 }
 

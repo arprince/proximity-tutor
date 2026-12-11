@@ -22,7 +22,7 @@ test("each question type gets one Transfer Check, listed after its last problem 
   await solve(tutor, runner, must(problems[2]).id);
   assert.equal(status(tutor.checks(assignmentId)[0]), "open");
   const opened = await tutor.startCheck(assignmentId, POWER);
-  assert.deepEqual([opened.kind, opened.phase, opened.hintAvailable], ["check", "transfer", false]);
+  assert.deepEqual([opened.kind, opened.phase, opened.hint.status], ["check", "transfer", "none"]);
   assert.match(variant(opened), /4x\^2/);
   assert.equal(status(tutor.checks(assignmentId)[0]), "inProgress");
   assert.equal((await tutor.startCheck(assignmentId, POWER)).id, opened.id, "reopening resumes the same check");
@@ -89,7 +89,7 @@ test("a finished question type comes back for review after problems of other typ
 
   const review = await tutor.startReview(assignmentId, LIMIT);
   assert.equal(review.kind, "review");
-  assert.equal(review.hintAvailable, false);
+  assert.equal(review.hint.status, "none");
   assert.equal((await tutor.startReview(assignmentId, LIMIT)).id, review.id, "reopening resumes the same review");
   runner.tutorReplies.push(verdict("correct"));
   const done = await tutor.attempt(review.id, "10x + 1", null);

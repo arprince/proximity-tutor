@@ -21,6 +21,18 @@ export const summaryQuery = (homeworkId: string) =>
     queryFn: () => api.summary(homeworkId),
   });
 
+/**
+ * A question type's lesson notes. The tutor writes them the first time, so that read can take a
+ * while; after that the server answers at once. They're read again whenever they're shown, since
+ * the server leaves out results of problems planned since, and the last copy shows meanwhile.
+ */
+export const lessonQuery = (homeworkId: string, skill: string) =>
+  queryOptions({
+    queryKey: ["lesson", homeworkId, skill],
+    staleTime: 0,
+    queryFn: () => api.lesson(homeworkId, skill),
+  });
+
 /** The first open has the tutor plan the problem, so this can take a while. */
 export const problemQuery = (id: string) =>
   queryOptions({

@@ -3,11 +3,13 @@
 
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { nullable, toAssignmentEvent, toEvent, toProblem, toTypeReview } from "./store/records.ts";
+import { nullable, toAssignmentEvent, toEvent, toLesson, toProblem, toTypeReview } from "./store/records.ts";
 import type { AssignmentEvent, AssignmentRecord, GoalKind, GoalStatus, NewProblem, Plan, Problem, ProblemEvent, Skill, TutorEventRow, Twin, TypeReviewRow } from "./store/records.ts";
 import { migrate } from "./store/schema.ts";
 import { DEFAULT_BKT } from "./tutor/bkt.ts";
 import { readGoalKind } from "./tutor/goals.ts";
+import { storedLesson } from "./tutor/lesson.ts";
+import type { Lesson } from "./tutor/lesson.ts";
 import { initialState } from "./tutor/policy.ts";
 import type { ProblemKind, ProblemState } from "./tutor/policy.ts";
 
@@ -200,6 +202,16 @@ export class Store {
     if (row) return String(row.label);
     const words = id.replace(/-/g, " ");
     return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  /** A question type's lesson notes, or null until the tutor writes them under the current outline. */
+  lesson(skill: string): Lesson | null {
+    return toLesson(this.#db.prepare("select lesson from skills where id = ?").get(skill));
+  }
+
+  setLesson(skill: string, label: string, lesson: Lesson): void {
+    this.#db.prepare("insert into skills (id, label, lesson) values (?, ?, ?) on conflict(id) do update set lesson = excluded.lesson")
+      .run(skill, label, storedLesson(lesson));
   }
 
   /** The skills an assignment's scored problems practice, in the order they first appear. */

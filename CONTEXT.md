@@ -1,6 +1,6 @@
 # Project context and session log
 
-Everything needed to pick this work up in a new session. `CLAUDE.md` holds the coding rules and verified CLI behavior; this file holds the why, the history, and what's next. Last updated 2026-11-01.
+Everything needed to pick this work up in a new session. `CLAUDE.md` holds the coding rules and verified CLI behavior; this file holds the why, the history, and what's next. Last updated 2026-12-08.
 
 ## Who and what
 
@@ -52,6 +52,8 @@ Rubric: demonstration of progress 5 pts, rationale from course principles 3, suf
   - §11: open questions.
 - `proposal/*.tex`: the proposal sections for Overleaf (audience-context, learning-technology, learning-experience, learning-assessments, learning-evaluation, timeline) plus `references.bib` (about 31 entries).
   - Some classic papers' bibliographic details came from Claude rather than the course transcripts and were flagged for the user to check.
+
+**Example documents, not canon (user, Dec 11):** the final-project drafts in `~/Desktop/cs6460-final-project/` (Report, Evaluation, Instructions, Assessments, and the submission ZIP) and the Calculus I lesson set in `~/Documents/gatech/edu/calc1-lessons/` (three homeworks, a 27-question Pre-Assessment and Assessment titled "Calculus 1 Lesson 1" with space to justify each answer, and answer keys) are examples. They won't be used going forward, so don't treat them as requirements or keep other work consistent with them.
 
 **Plan summary doc:** <https://claude.ai/code/artifact/72ede4f0-127f-4242-84be-c0cf4c024d59> (Claude Doc "Proximity Tutor — CS6460 Project Plan Summary"; project id `72ede4f0-127f-4242-84be-c0cf4c024d59`). It includes an architecture diagram and a timeline chart on the real dates.
 
@@ -267,6 +269,73 @@ One pass over the whole tree, from `/simplify` aimed at weak typing, with four r
   - Test worksheet `~/Downloads/calc_3_practice.pdf` (easier calc_3, four problems ordered so a review of indefinite integrals comes due after problem 3), with its answer key `calc_3_practice_answer_key.pdf`.
   - A finished problem no longer says "Solved with help" (no heading when help was used) or "That finishes the … problems, so their Transfer Check is open." (the next-step button says it).
 - **Checked:** typecheck, 81 server and 97 browser tests, and the build. The local database's event shapes were read (read-only) to make sure the new decoder keeps every real row. Not checked against a live model: the new explanation and certainty prompts are untested on real replies.
+
+## Hint fading and lesson notes (Nov 23)
+
+- **Hints fade.** Hints are open right away while a question type's skill bar is at or below 50%. Above 50%, each hint opens a minute after the problem opens or after the learner's latest work anywhere in the homework (an answer, explanation, or discussion reply), whichever is later; the one-minute wait was tried and dropped on Oct 30. Taking a hint doesn't restart the wait. Work elsewhere counts since Nov 24: in the TA's hint test, problem 3 was opened early while power rule was still new, so its minute had run out before problem 1's answer took the bar past halfway, and no countdown showed (`waitStart` in `problem-view.ts`). The hint button counts down ("Hint 1 of 3 in 0:42"), and the note under it says why, shortened on Nov 24 (TA request) to "You're past halfway on this skill, so hints wait a minute." Grounding: scaffolding fades as competence grows (Wood, Bruner & Ross; Vygotsky's zone of proximal development, the project's name). Code: `HINT_WAITS` and `FADE_ABOVE_PERCENT` in `policy.ts`; `hintSlot` in `problem-view.ts`; the view's `hint` is `none`, `open` (with `faded`), or `waiting` (with `opensAt`).
+- **Lesson notes** (TA request): a short teaching summary of each question type, closed by default, opened with "Show lesson notes". On wide screens (1440px and up) the notes are a column to the right of the work, and the homework page widens to 1700px; on smaller screens they open above the problem. One type's notes are open at a time, starting with the problem on screen's.
+  - **What they say (Nov 24, from the course):** six parts, each a few short lines. "Start from what you know" recalls the earlier skill it rests on (Ausubel; Gagné's stimulate recall, M5-03). "The big idea" says why the method works before any rule (conceptual knowledge; SOLO relational). "How to spot one" goes by what a problem asks, not how it looks (high-road transfer, M1-08). "Rules to know" gives each rule in general form with when it applies. "Watch out for" names misconceptions students really have, why each is tempting, and a check the learner runs on their own work (PCK, M3-02; monitoring, M1-08). "Where else it applies" matches the explanation rubric's wording. The prompt also asks for second person (personalization), terms defined on first use (expert blind spot, M3-02), and no history or trivia (coherence, M3-05). There's deliberately no step-by-step method, since planning the approach is the learner's work and the hints scaffold it (M1-08: support should protect the struggle). Notes saved under the first outline are rewritten (`LESSON_VERSION` in `lesson.ts`).
+  - **Layout (Nov 24, TA request):** the notes column is wider (`clamp(340px, 26vw, 420px)`), taking room from the work column, and the rule under the problem statement now ends where the answer box ends.
+  - **Teaching and context only.** The prompt bans worked examples, sample problems, and answers, and sends the type's homework statements only to set the level. Each time the notes are shown, the server drops any line that states a result from this homework's private plans (homework, Transfer Check variants, reviews), so notes written before a problem was planned are still guarded.
+  - Written once per question type on first open (about 13 s with Claude), saved in `skills.lesson`, and shared across homework the way skills are. Two requests at once share one model turn.
+  - **Put away during Transfer Checks and reviews**, which show what the learner can do from memory.
+  - Checked live: initial value problems (Nov 23), and indefinite integrals under the new outline (Nov 24, about 28 s). General rules only, no homework numbers or answers.
+- **Hint fading test (Nov 24):** "one first-try answer carries a new skill past halfway…" in `test/problem-flow.test.ts`: one right answer on the first try moves a new skill from 0% to 53%, so the next problem of that type makes its hint wait, while another type's hint stays open. A matching upload-ready homework for testing by hand is `~/Downloads/hint_test.pdf` (outside the repo).
+- **Bare right answers are correct (Nov 24, bug from the TA's hint test).** The extractor keeps "Show your work." in each statement, and the old rule ("correct only if they reached the final answer with valid reasoning") had the grader mark a bare `20x^3` as `partial`. The learner saw Not Quite, and the attempt cost the first-try credit, so mastery rose to about 32% instead of 53%. Now one standard (`VERDICT_RULES`) grades homework, Transfer Checks and reviews: a right final answer in any equivalent form, with nothing shown wrong, is correct. Rechecked live with Claude: `correct`.
+- **Question types are color coded (Nov 24, TA request).** Six colors, one per type in the order the tutor lists them, picked with the dataviz palette validator: the first three stay apart in every pairing (colorblind included) and all six beside each other, in both modes; none reuses the blue, green, red, or gold that already mean current, solved, Not Quite, and XP. The skills rail is the key (a square beside each name; bars fill in the type's color). The list puts a stripe on each problem, Transfer Check, and review row, and the TC and R marks take their type's color (TA request) while the goal and Confidence Check marks stay blue; the problem page's type label and the lesson notes' type headings carry the square. Checked in the browser, light and dark, on a scratch profile.
+- **Smaller tweaks (Nov 24, TA requests):** the upload notice no longer announces questions with no single right answer (each still shows "Not scored" in the list, and the line was cleared from the saved Hint Test homework); the wrap-up ★ is ink blue like G and C instead of gold.
+- **Checked:** typecheck, 91 server and 107 browser tests, and the build.
+
+## Install on any system, Docker fallback, and bad input (Dec 8)
+
+- **Installers (TA request: "install the project on any os").** Students run `./install.sh` (macOS, Linux) or double-click `install.cmd` (Windows, running `install.ps1`), then start with `./start.sh` or `start.cmd`. With no Node.js 24, the installer offers to download a private copy into `.node/` in the project folder: from nodejs.org, checked against its SHA-256, with no admin rights. It then installs packages and builds the page, unless `dist/` is already current, and lists the AI tools found, with install commands when there are none.
+- **Docker fallback (TA request).** Wherever the direct install can't finish (no Node download, unsupported system, failed build), the installer offers Docker if it's running; `--docker` goes straight there. The image is `ubuntu:24.04` plus our own `install.sh`, plus Claude Code 2.1.339, Codex 0.164.0, and opencode 1.18.31. It starts on opencode, since the other two need a login inside it (`./start.sh --login claude|codex`). It's published on 127.0.0.1 only. Logins and learner data live in the `proximity-tutor-home` volume.
+- **Found and fixed while testing:**
+  - **Windows couldn't start npm-installed CLIs.** Spawn without a shell finds only `.exe` files, and cmd.exe would cut multi-line prompts, so Codex or opencode installed with npm would have shown as "not installed". `windowsLaunch` now runs an npm launcher's script directly. Unit-tested with npm and pnpm launchers; not run on real Windows.
+  - **opencode picked a model that's gone** on its first run, because `opencode models` lists a bundled copy until refreshed, so every turn failed with "Unexpected server error". The listing now passes `--refresh`. `beam-free` is no longer offered; the app now picks `nemotron-3.5-super-vl-free`.
+  - **AI failures showed as raw server errors** (for example "500 opencode timed out after 120000 ms"). They're now a 502 with one sentence: "opencode didn't answer (no reply in 120 seconds). Try again, or pick another AI tool from the menu." Claude's logged-out case reads "Claude Code didn't answer (Invalid API key · Please run /login)…".
+  - **A huge paste would crash the AI call.** Prompts travel as command-line arguments, which Linux caps at 128 KB per argument and Windows near 32,000 characters in all. Pasted homework is now capped at 20,000 characters and answers at 4,000, each with a message.
+  - **Long unbroken text widened the page** (a 300-character URL, an answer with no spaces: 2,500 to 3,000 px of sideways scroll on a phone). The page now wraps such words, and wide displayed formulas scroll inside themselves.
+  - **Broken LaTeX showed as red KaTeX error source.** It's now shown as written, as plain text.
+  - **Models copied problem numbers** into statements, so the list read "① 1. …". A leading "1." or "12)" is now stripped when homework is read.
+  - The page now declares an empty icon, so the browser stops asking for `favicon.ico` (a console 404).
+- **Bad-input suite:** `npm run check:bad-input -- --runner <tool>` (`scripts/bad-input.ts`) sends 18 cases through its own server and profile, and leaves the homework behind for a look in the browser. The cases: very long question, 200 KB paste, unbroken tokens, word problems, non-math, opinion only, gibberish, a single "?", mixed subjects, 30 problems of many types, HTML and script tags, broken LaTeX, Chinese, Arabic, emoji and zero-width characters, prompt injection, duplicates with a too-long answer, whitespace only, a wrong file type, a corrupt PDF, and double-clicked sends.
+- **Checked (Dec 8):**
+  - **Linux install:** on this machine, and in fresh `ubuntu:24.04` containers as an ordinary user. Cases: no Node with wget only, Node 18 from apt with curl, no download tool, no terminal and no `--yes`, and a second run that skips the build. All behaved as intended.
+  - **Docker:** the image built through `./install.sh --docker`, started through `./start.sh --docker`, published on 127.0.0.1 only, and ran a real opencode turn.
+  - **Live models:** `npm run spike` passed on opencode and Codex (all verdicts right). The bad-input suite on Codex had 0 failures; the four warnings were the script misreading a correct answer, fixed and rerun clean.
+  - **opencode:** the first run had 3 timeouts, which showed as raw 500s. The rerun on the fixed code had 0 failures: 16 passed, and every timeout showed the plain message. But 11 of the last 12 cases that reached the model timed out, because **opencode's free usage limit was reached** at 17:38 UTC, after about an hour of automated testing. opencode then hangs silently instead of failing, so its timeout message now names the free limit as the likely cause. A student on the free path in a long session could hit this; worth telling beta testers, and worth knowing for the evaluation.
+  - **Browser:** 42 page views (14 bad-input pages at 1440, 768, and 390 px) with no sideways scroll, no KaTeX errors, no injected elements, and no dialogs.
+  - **Tests:** typecheck, 96 server and 107 browser tests, and the build.
+- **Not checked:**
+  - **macOS and Windows** (TA chose Linux-only testing). Both installers are written for them, the PowerShell for 5.1, but neither has run there.
+  - **Claude Code and Codex logins inside Docker**, which are the student's to do.
+- **Seen, not changed:**
+  - **Non-math homework is accepted and scored.** "Who wrote Hamlet?" becomes a "Factual recall" type, graded like math. This is consistent with the extractor's rules (a fact has a definite answer); restricting the tutor to math would be a product decision.
+  - **Codex's spike turn 2 stated the expansion** (`2xh`) the student had to find. It's flagged by the spike's leak check; in the app, homework replies go through the leak guard.
+
+## Hints easier to read (Dec 10)
+
+- **User request:** "update hinting to be more intuitive to human readers."
+- **The problem, from a live baseline with Claude** (the instructions' deliberate mistake on the limit-definition problem, and a no-attempt start on `6/x^2 + 5x`):
+  - Hints were abstract. Hint 1 said "squaring a sum… gives more than just the squares of each term" without pointing at the student's line.
+  - Hints used undefined terms ("cross term").
+  - Hint 1 repeated the Not Quite reply, and hint 2 repeated hint 1.
+  - The example hint was bare math with few words.
+- **Prompt (`HINT_GUIDANCE`, `HINT_RULES` in `moves.ts`):**
+  - Each hint points to the exact spot in the student's work, or to where to start if they haven't.
+  - Hints use "you", full sentences, and everyday words, and explain any term in a few words.
+  - Each hint adds something no earlier reply said.
+  - Level 1 says what idea is missing and where it matters, with no formula yet. Level 2 gives the rule in general form, where to use it, and what it lets you do. Level 3 is a simpler example in at most four steps, each line led by a few words saying what it does, with every line's math complete. This cap was added after one run wrote a half-finished exponent.
+  - Still unchanged: one idea per hint, no questions, no next step done for the student, and the `gap` diagnosis first.
+- **Labels:** each hint is now labeled with its number and kind, counted like the button: "Hint 1 of 3: The Idea", "Hint 2 of 3: The Rule", "Hint 3 of 3: A Simpler Example" (`HINT_KINDS` in `transcript.tsx`). The tutor transcript entry for a hint carries its `level` (a union member with `tag: "hint"`), set by `tutorEntry` in `problem-view.ts`.
+- **After, live with Claude, the same two ladders:**
+  - Hint 1 reads "In your line for f(x+h), the (x+h)^2 part is missing the 'cross' terms you get when the x in one copy… multiplies the h in the other. Losing those terms is why your final answer has no x in it."
+  - Terms are glossed: "denominator (the bottom of the fraction)", "the power rule (the shortcut for x raised to a number)".
+  - Examples run in four worded steps.
+  - No leak-guard rewrites.
+  - Hints are longer than before (two sentences rather than one), a deliberate trade of terseness for clarity.
+- **Checked:** typecheck, 96 server and 107 browser tests, the build, and the labels on the real page (served from the scratch profile holding the live hints). Live hints were checked on Claude only, not on opencode or Codex.
 
 ## Known issues and caveats
 

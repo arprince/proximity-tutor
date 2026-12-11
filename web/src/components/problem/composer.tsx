@@ -7,6 +7,7 @@ import type { Answer } from "@/components/problem/answer-form";
 import { ProblemDone } from "@/components/problem/done-panel";
 import { ShowSolutionButton } from "@/components/problem/show-solution-button";
 import { Button } from "@/components/ui/button";
+import { useSecondsUntil } from "@/hooks/use-seconds-until";
 import { assertNever } from "@/lib/types";
 import type { ProblemView } from "@/lib/types";
 
@@ -14,6 +15,28 @@ const WRITE_A_STEP = "Write a step first.";
 const WRITE_SOMETHING = "Write something first.";
 
 const answerMove = (kind: AnswerMove["kind"], answer: Answer): AnswerMove => ({ kind, ...answer });
+
+const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** "Get hint 1 of 3", or, while a faded hint waits, the time left: "Hint 1 of 3 in 0:42". */
+function HintButton({ view, busy, onClick }: { view: ProblemView; busy: boolean; onClick: () => void }) {
+  const seconds = useSecondsUntil(view.hint.status === "waiting" ? view.hint.opensAt : null);
+  const which = `${view.hintLevel + 1} of ${view.maxHints}`;
+  return (
+    <Button type="button" variant="outline" disabled={busy || view.hint.status === "none" || seconds > 0} onClick={onClick}>
+      {seconds > 0 ? `Hint ${which} in ${clock(seconds)}` : `Get hint ${which}`}
+    </Button>
+  );
+}
+
+/** The countdown on the button gives the time; this says why. */
+const FADED_NOTE = "You're past halfway on this skill, so hints wait a minute.";
+
+function hintFootnote(view: ProblemView): string {
+  if (view.hintLevel >= view.maxHints) return "You've used every hint. Show Solution walks you through it, then you explain it back.";
+  const faded = view.hint.status === "waiting" || (view.hint.status === "open" && view.hint.faded);
+  return faded ? FADED_NOTE : "Hints are free and don't affect your XP.";
+}
 
 function AttemptForm({ view }: { view: ProblemView }) {
   const { send, pending } = useProblemMove(view);
@@ -33,21 +56,20 @@ function AttemptForm({ view }: { view: ProblemView }) {
       actions={
         <>
           {!outOfHints && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !view.hintAvailable}
+            // A new wait starts a new countdown.
+            <HintButton
+              key={view.hint.status === "waiting" ? view.hint.opensAt : view.hint.status}
+              view={view}
+              busy={busy}
               onClick={() => {
                 send({ kind: "hint" });
               }}
-            >
-              {`Get hint ${view.hintLevel + 1} of ${view.maxHints}`}
-            </Button>
+            />
           )}
           {view.revealAvailable && <ShowSolutionButton view={view} />}
         </>
       }
-      footnote={outOfHints ? "You've used every hint. Show Solution walks you through it, then you explain it back." : "Hints are free and don't affect your XP."}
+      footnote={hintFootnote(view)}
     />
   );
 }

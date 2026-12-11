@@ -26,6 +26,9 @@ export interface Homework {
 
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 
+/** A problem's own number, such as "3." or "12)", which models often copy: the list numbers problems itself. */
+const OWN_NUMBER = /^\s*\d{1,3}[.)]\s+/;
+
 /** Entries without their text are dropped. A missing yes/no reads as yes, the usual case. */
 function readExtraction(data: unknown): Extraction {
   const d = isRecord(data) ? data : {};
@@ -38,7 +41,10 @@ function readExtraction(data: unknown): Extraction {
       const label = stringOr(s.label, "");
       return id || label ? [{ id, label }] : [];
     }),
-    problems: list(d.problems).flatMap((p) => (typeof p.statement === "string" && p.statement.trim() ? [{ statement: p.statement, gradable: p.gradable !== false, skill: stringOr(p.skill, "") }] : [])),
+    problems: list(d.problems).flatMap((p) => {
+      const statement = typeof p.statement === "string" ? p.statement.replace(OWN_NUMBER, "").trim() : "";
+      return statement ? [{ statement, gradable: p.gradable !== false, skill: stringOr(p.skill, "") }] : [];
+    }),
   };
 }
 
@@ -66,17 +72,16 @@ export function readHomework(reply: unknown): Homework {
     problems: data.problems.map((p): NewProblem => p.gradable
       ? { statement: p.statement, skill: byModelId.get(skillId(p.skill)) ?? first.id, kind: "homework" }
       : { statement: p.statement, skill: "discussion", kind: "discussion" }),
-    notice: notice(data.looks_like_homework, data.note, data.problems.length - gradable.length),
+    notice: notice(data.looks_like_homework, data.note),
   };
 }
 
-/** What the learner is told when an upload wasn't plain homework. */
-function notice(looksLikeHomework: boolean, note: string | null, discussions: number): string | null {
-  const parts: string[] = [];
-  if (!looksLikeHomework) parts.push(`This didn't look like homework${aside(note)}, so these are the questions it asks.`);
-  if (discussions === 1) parts.push("One question has no single right answer, so it isn't scored. The tutor can still help you think it through.");
-  if (discussions > 1) parts.push(`${discussions} questions have no single right answer, so they aren't scored. The tutor can still help you think them through.`);
-  return parts.length ? parts.join(" ") : null;
+/**
+ * What the learner is told when an upload wasn't plain homework. Questions with no single right
+ * answer aren't announced here (TA request, Nov 24): each says so itself, as "Not scored" in the list.
+ */
+function notice(looksLikeHomework: boolean, note: string | null): string | null {
+  return looksLikeHomework ? null : `This didn't look like homework${aside(note)}, so these are the questions it asks.`;
 }
 
 /** The model's note on what an upload looks like, as a parenthetical: " (it looks like an essay)". */

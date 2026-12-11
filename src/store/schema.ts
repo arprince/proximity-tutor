@@ -68,6 +68,7 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
   ["assignments", "reflection", "text"],
   ["assignments", "goal_kind", "text"],
   ["assignments", "goal_status", "text"],
+  ["skills", "lesson", "text"],
   ["assignments", "notice", "text"],
 ];
 

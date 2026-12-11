@@ -5,6 +5,8 @@ import { assertNever } from "@/lib/types";
 import type { ConfidenceStage } from "@/lib/types";
 
 export const PROBLEM_ROUTE = "/homework/:homeworkId/problems/:problemId";
+export const CHECK_ROUTE = "/homework/:homeworkId/checks/:skill";
+export const REVIEW_ROUTE = "/homework/:homeworkId/reviews/:skill";
 
 export const paths = {
   home: "/",

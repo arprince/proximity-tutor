@@ -15,15 +15,17 @@ import { confidenceView, readRatings } from "./confidence.ts";
 import { TutorError } from "./errors.ts";
 import { readHomework } from "./extraction.ts";
 import { checkGoal, completeGoal, presetGoals, presetLabel } from "./goals.ts";
+import { lessonSections, readLesson } from "./lesson.ts";
+import type { Lesson } from "./lesson.ts";
 import * as moves from "./moves.ts";
 import type { HomeworkInput, TutorTurn } from "./moves.ts";
-import { apply, HINT_WAIT_MS, hintAllowed, hintAvailable, MAX_EXPLAIN_TRIES, nextHintLevel, revealAvailable, skipTransferAvailable } from "./policy.ts";
-import type { Phase } from "./policy.ts";
-import { msSinceLastAnswer, problemView } from "./problem-view.ts";
+import { apply, HINT_WAITS, MAX_EXPLAIN_TRIES, nextHintLevel, revealAvailable, skipTransferAvailable } from "./policy.ts";
+import type { HintWaits, Phase } from "./policy.ts";
+import { hintSlot, problemView } from "./problem-view.ts";
 import type { MessageReply } from "./replies.ts";
 import { activeReview, closeCheck, finishHomework, reviewDone, reviewQueue } from "./reviews.ts";
 import { record, say } from "./turn.ts";
-import type { AppState, AssignmentSummary, AssignmentView, CheckSlot, ConfidenceView, GoalChoice, ProblemView, Progress, ReviewQueue, SkillBar } from "./views.ts";
+import type { AppState, AssignmentSummary, AssignmentView, CheckSlot, ConfidenceView, GoalChoice, LessonView, ProblemView, Progress, ReviewQueue, SkillBar } from "./views.ts";
 import { partsEarned } from "./reflection.ts";
 import { XP, reflectionXp } from "./xp.ts";
 
@@ -33,13 +35,15 @@ type QuietMove = { kind: "skipExplanation" | "skipTransfer" | "finishDiscussion"
 export class Tutor {
   #store: Store;
   #runner: () => AgentRunner;
-  #hintWaitMs: number;
+  #hintWaits: HintWaits;
+  /** Lesson notes being written, by skill, so two requests for the same notes share one model turn. */
+  #writing = new Map<string, Promise<Lesson>>();
 
-  /** `runner` is a getter so the learner can switch CLIs between turns. Tests set a hint wait. */
-  constructor(store: Store, runner: () => AgentRunner, hintWaitMs = HINT_WAIT_MS) {
+  /** `runner` is a getter so the learner can switch CLIs between turns. Tests set short hint waits. */
+  constructor(store: Store, runner: () => AgentRunner, hintWaits = HINT_WAITS) {
     this.#store = store;
     this.#runner = runner;
-    this.#hintWaitMs = hintWaitMs;
+    this.#hintWaits = hintWaits;
   }
 
   async createAssignment(input: HomeworkInput): Promise<string> {
@@ -81,8 +85,9 @@ export class Tutor {
   async hint(problemId: string): Promise<ProblemView> {
     const problem = this.#problem(problemId);
     const level = nextHintLevel(problem.state.hintLevel);
-    if (level === null || !hintAvailable(problem.state, msSinceLastAnswer(this.#store, problem), this.#hintWaitMs)) {
-      throw new TutorError(hintAllowed(problem.state) ? "Hints open a minute after your last answer. Keep working on it a little longer." : "There's no hint for this one.");
+    const slot = hintSlot(this.#store, problem, this.#hintWaits);
+    if (level === null || slot.status !== "open") {
+      throw new TutorError(slot.status === "waiting" ? "Hints open a minute after your last answer. Keep working on it a little longer." : "There's no hint for this one.");
     }
     const errors = this.#store.events(problemId).flatMap((e) => (e.kind === "attempt" && e.misconception !== null ? [e.misconception] : []));
     const reply = await this.#say(problem, moves.hintRequest(problem, level, [...new Set(errors)]), problem.plan, "");
@@ -237,8 +242,37 @@ export class Tutor {
     return this.summary(assignmentId);
   }
 
+  /**
+   * A question type's lesson notes, written the first time they're asked for and kept. Every line
+   * that states a result from this homework's private solutions of that type is left out.
+   */
+  async lesson(assignmentId: string, skill: string): Promise<LessonView> {
+    const a = this.#assignment(assignmentId);
+    const problems = a.problems.filter((p) => p.kind === "homework" && p.skill === skill);
+    if (!problems.length) throw new TutorError("This homework has no problems of that type.", 404);
+    const label = this.#store.skillLabel(skill);
+    const lesson = this.#store.lesson(skill) ?? (await this.#writeLesson(skill, label, problems.map((p) => p.statement)));
+    const solved = [...problems, ...this.#store.checkProblems(assignmentId).filter((p) => p.skill === skill), ...this.#store.reviewProblems(assignmentId, skill)];
+    const plans = solved.flatMap((p) => [p.plan, p.twin && p.twin.plan]).flatMap((plan) => (plan ? [plan.final_answer, ...plan.steps.map((s) => s.result)] : []));
+    return { skill, label, sections: lessonSections(lesson, plans) };
+  }
+
+  #writeLesson(skill: string, label: string, statements: string[]): Promise<Lesson> {
+    const writing = this.#writing.get(skill);
+    if (writing) return writing;
+    const work = (async () => {
+      const res = await this.#runner().turn(moves.lessonRequest(label, statements));
+      const lesson = readLesson(res.data);
+      if (!lesson) throw new TutorError("Couldn't write the notes for this question type. Try again.", 502);
+      this.#store.setLesson(skill, label, lesson);
+      return lesson;
+    })().finally(() => this.#writing.delete(skill));
+    this.#writing.set(skill, work);
+    return work;
+  }
+
   view(problemId: string): ProblemView {
-    return problemView(this.#store, this.#problem(problemId), this.#hintWaitMs);
+    return problemView(this.#store, this.#problem(problemId), this.#hintWaits);
   }
 
   assignmentView(assignmentId: string): AssignmentView {

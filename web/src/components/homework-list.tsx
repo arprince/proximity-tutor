@@ -1,5 +1,6 @@
 // Every problem, Transfer Check, and Confidence Check in order. Each row links to its screen, and a
-// row with nowhere to go yet isn't a link at all.
+// row with nowhere to go yet isn't a link at all. A row of one question type has that type's color
+// down its left edge, matching the type's square and bar in the skills rail.
 
 import { useIsFetching } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -11,8 +12,10 @@ import { listItems } from "@/lib/homework";
 import type { ReviewItem } from "@/lib/homework";
 import { goalWasSkipped } from "@/lib/goal-skips";
 import { paths } from "@/lib/paths";
+import { questionType } from "@/lib/type-colors";
+import type { TypeSlot } from "@/lib/type-colors";
 import { assertNever } from "@/lib/types";
-import type { AssignmentView, CheckSlot, ConfidenceStage, ConfidenceView, Phase, ProblemSummary } from "@/lib/types";
+import type { AssignmentView, CheckSlot, ConfidenceStage, ConfidenceView, Phase, ProblemSummary, SkillBar } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type MarkTone = "problem" | "discussion" | "goal" | "check" | "review" | "confidence" | "wrapUp" | "wrapUpReady";
@@ -21,14 +24,16 @@ const MARK_TONES: Record<MarkTone, string> = {
   problem: "",
   discussion: "border-dashed",
   goal: "border-ink text-xs text-ink",
-  check: "border-ink text-[10px] tracking-[0.02em] text-ink",
-  review: "border-ink text-xs text-ink",
+  // A Transfer Check or review wears its question type's color (blue when the type isn't listed).
+  check: "border-(--type) text-[10px] tracking-[0.02em] text-(--type)",
+  review: "border-(--type) text-xs text-(--type)",
   confidence: "border-ink text-xs text-ink",
-  wrapUp: "border-highlight text-sm text-pencil",
-  wrapUpReady: "border-highlight bg-highlight text-sm text-on-highlight",
+  // Blue like the goal and Confidence Checks: the steps around the work, not of any one type.
+  wrapUp: "border-ink text-sm text-ink",
+  wrapUpReady: "border-ink bg-ink text-sm text-surface",
 };
 
-const ROW = "grid w-full grid-cols-[28px_1fr] items-start gap-2 rounded-md border border-transparent p-2 text-left text-label";
+const ROW = "relative grid w-full grid-cols-[28px_1fr] items-start gap-2 rounded-md border border-transparent p-2 text-left text-label";
 
 function Spinner() {
   return <span aria-hidden="true" className="absolute -inset-1 animate-spin rounded-full border-2 border-transparent border-t-ink border-r-ink motion-reduce:animate-none" />;
@@ -39,6 +44,8 @@ type RowLink = { to: string } | { to: null; locked: boolean };
 
 type ListRowProps = RowLink & {
   tone: MarkTone;
+  /** The question type's color, shown as a stripe down the row's left edge; null for a row of no one type. */
+  slot: TypeSlot | null;
   mark: string;
   markLabel: string;
   text: string;
@@ -50,10 +57,11 @@ type ListRowProps = RowLink & {
 };
 
 /** One line of the homework list: a marked circle, its text, an optional status chip. */
-function ListRow({ tone, mark, markLabel, text, chip, done, loading = false, children, ...link }: ListRowProps) {
+function ListRow({ tone, slot, mark, markLabel, text, chip, done, loading = false, children, ...link }: ListRowProps) {
   const special = tone !== "problem" && tone !== "discussion";
   const content = (
     <>
+      {slot && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-(--type)" />}
       <span className={cn("relative grid size-6 place-items-center rounded-full border-[1.5px] border-pencil-soft text-caption font-bold", MARK_TONES[tone], done && "border-solved bg-solved text-surface")}>
         <span aria-hidden="true">{mark}</span>
         <span className="sr-only">{markLabel}</span>
@@ -74,9 +82,11 @@ function ListRow({ tone, mark, markLabel, text, chip, done, loading = false, chi
   return (
     <li>
       {link.to === null ? (
-        <div className={cn(ROW, link.locked && "cursor-not-allowed opacity-55")}>{content}</div>
+        <div data-type={slot ?? undefined} className={cn(ROW, link.locked && "cursor-not-allowed opacity-55")}>
+          {content}
+        </div>
       ) : (
-        <NavLink to={link.to} className={cn(ROW, "hover:bg-surface aria-[current=page]:border-rule aria-[current=page]:bg-surface")}>
+        <NavLink to={link.to} data-type={slot ?? undefined} className={cn(ROW, "hover:bg-surface aria-[current=page]:border-rule aria-[current=page]:bg-surface")}>
           {content}
         </NavLink>
       )}
@@ -105,16 +115,19 @@ function Steps({ phase }: { phase: Phase }) {
   );
 }
 
-function ProblemRow({ homeworkId, problem: p }: { homeworkId: string; problem: ProblemSummary }) {
+function ProblemRow({ homeworkId, skills, problem: p }: { homeworkId: string; skills: SkillBar[]; problem: ProblemSummary }) {
   const to = paths.problem(homeworkId, p.id);
   const loading = useIsFetching({ queryKey: problemQuery(p.id).queryKey }) > 0;
   const done = p.phase === "done";
   const discussion = p.kind === "discussion";
+  // A discussion question isn't scored, so it belongs to no question type.
+  const type = discussion ? null : questionType(skills, p.skill);
   return (
     <ListRow
       tone={discussion ? "discussion" : "problem"}
+      slot={type ? type.slot : null}
       mark={String(p.position)}
-      markLabel={`Problem ${p.position}${done ? ", done" : ""}${discussion ? ", not scored" : ""}`}
+      markLabel={`Problem ${p.position}${type ? `, ${type.label}` : ""}${done ? ", done" : ""}${discussion ? ", not scored" : ""}`}
       text={p.statement}
       chip={discussion ? "Not scored" : null}
       done={done}
@@ -150,12 +163,14 @@ function checkRow(homeworkId: string, c: CheckSlot): RowState {
   }
 }
 
-function CheckRow({ homeworkId, check: c }: { homeworkId: string; check: CheckSlot }) {
+function CheckRow({ homeworkId, skills, check: c }: { homeworkId: string; skills: SkillBar[]; check: CheckSlot }) {
   const loading = useIsFetching({ queryKey: variantQuery(homeworkId, "check", c.skill).queryKey }) > 0;
   const row = checkRow(homeworkId, c);
+  const type = questionType(skills, c.skill);
   return (
     <ListRow
       tone="check"
+      slot={type ? type.slot : null}
       mark="TC"
       markLabel={`Transfer Check on ${c.label}, ${(row.chip ?? "ready").toLowerCase()}`}
       text={`Transfer Check: ${c.label}`}
@@ -187,12 +202,14 @@ function reviewRow(homeworkId: string, r: ReviewItem): RowState {
  * A review as its own line, marked "R", placed where it comes due: a question type comes back
  * after a few problems of other types (spacing and interleaving, M1-06, M7-01).
  */
-function ReviewRow({ homeworkId, review }: { homeworkId: string; review: ReviewItem }) {
+function ReviewRow({ homeworkId, skills, review }: { homeworkId: string; skills: SkillBar[]; review: ReviewItem }) {
   const loading = useIsFetching({ queryKey: variantQuery(homeworkId, "review", review.skill).queryKey }) > 0;
   const row = reviewRow(homeworkId, review);
+  const type = questionType(skills, review.skill);
   return (
     <ListRow
       tone="review"
+      slot={type ? type.slot : null}
       mark="R"
       markLabel={`Review of ${review.label}, ${(row.chip ?? "ready").toLowerCase()}`}
       text={`Review: ${review.label}`}
@@ -224,6 +241,7 @@ function ConfidenceRow({ homeworkId, stage, confidence }: { homeworkId: string; 
   return (
     <ListRow
       tone="confidence"
+      slot={null}
       mark="C"
       markLabel={`Confidence Check at the ${stage}, ${(row.chip ?? "ready").toLowerCase()}`}
       text="Confidence Check"
@@ -244,6 +262,7 @@ function GoalRow({ homework }: { homework: AssignmentView }) {
     return (
       <ListRow
         tone="goal"
+        slot={null}
         mark="G"
         markLabel={skipped ? "Goal, skipped" : "Goal, not set"}
         text="Set a goal"
@@ -257,6 +276,7 @@ function GoalRow({ homework }: { homework: AssignmentView }) {
   return (
     <ListRow
       tone="goal"
+      slot={null}
       mark="G"
       markLabel={reached ? "Goal, reached" : "Goal"}
       text={goal.text}
@@ -274,6 +294,7 @@ function WrapUpRow({ homework }: { homework: AssignmentView }) {
   return (
     <ListRow
       tone={ready ? "wrapUpReady" : "wrapUp"}
+      slot={null}
       mark="★"
       markLabel={ready ? "Wrap-up, everything is done" : "Wrap-up"}
       text="Wrap up this homework"
@@ -285,7 +306,7 @@ function WrapUpRow({ homework }: { homework: AssignmentView }) {
 }
 
 export function HomeworkList({ homework }: { homework: AssignmentView }) {
-  const { id } = homework;
+  const { id, skills } = homework;
   // Discussion questions alone have nothing a goal could track.
   const scored = homework.goal !== null || homework.problems.some((p) => p.kind === "homework");
   return (
@@ -294,11 +315,11 @@ export function HomeworkList({ homework }: { homework: AssignmentView }) {
       {listItems(homework).map((item) => {
         switch (item.kind) {
           case "problem":
-            return <ProblemRow key={item.problem.id} homeworkId={id} problem={item.problem} />;
+            return <ProblemRow key={item.problem.id} homeworkId={id} skills={skills} problem={item.problem} />;
           case "check":
-            return <CheckRow key={`check:${item.check.skill}`} homeworkId={id} check={item.check} />;
+            return <CheckRow key={`check:${item.check.skill}`} homeworkId={id} skills={skills} check={item.check} />;
           case "review":
-            return <ReviewRow key={`review:${item.review.skill}`} homeworkId={id} review={item.review} />;
+            return <ReviewRow key={`review:${item.review.skill}`} homeworkId={id} skills={skills} review={item.review} />;
           case "confidence":
             return <ConfidenceRow key={`confidence:${item.stage}`} homeworkId={id} stage={item.stage} confidence={item.confidence} />;
           default:

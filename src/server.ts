@@ -1,5 +1,5 @@
 // Local web server: serves the GUI and a small JSON API over the tutor. Binds to
-// 127.0.0.1 only; nothing is reachable from other machines.
+// 127.0.0.1, so nothing is reachable from other machines (Docker publishes it on 127.0.0.1 too).
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,7 @@ import { extname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { APP_HOME, UPLOADS, WORKDIR } from "./config.ts";
 import { isRecord, oneOf, parseJson } from "./narrow.ts";
-import { createRunner, runnerStatuses } from "./runners/registry.ts";
+import { createRunner, RUNNER_LABELS, runnerStatuses } from "./runners/registry.ts";
 import { readRunnerId } from "./runners/types.ts";
 import type { AgentRunner, RunnerId } from "./runners/types.ts";
 import { Store } from "./store.ts";
@@ -23,8 +23,11 @@ import { xpRules } from "./tutor/xp.ts";
 import type { AppState, GoalChoice, HomeworkUpload } from "./tutor/views.ts";
 
 const DIST = join(import.meta.dirname, "..", "dist");
-const NOT_BUILT = "The page hasn't been built yet. Run npm install, then npm run build, then npm start.";
+const NOT_BUILT = "The page hasn't been built yet. Run ./install.sh (install.cmd on Windows), or npm install and then npm run build.";
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
+/** Prompts reach the AI tool on its command line, which Windows caps near 32,000 characters in all. */
+const MAX_HOMEWORK_CHARS = 20_000;
+const MAX_ANSWER_CHARS = 4_000;
 const UPLOAD_TYPES: Record<string, string> = { ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 /** The built page and what Vite puts beside it. The pattern is the path guard: no "/" can follow "assets/". */
 const STATIC_PATH = /^\/(assets\/[\w.-]+\.\w+)$/;
@@ -39,18 +42,58 @@ const CONTENT_TYPES: Record<string, string> = {
   ".ttf": "font/ttf",
 };
 
-const { values } = parseArgs({ options: { port: { type: "string", default: "4747" }, open: { type: "boolean", default: false } } });
+// Only Docker changes the host: inside a container the server must listen on every interface, and
+// the container is published on the computer's own 127.0.0.1 (see start.sh).
+const { values } = parseArgs({
+  options: { port: { type: "string", default: "4747" }, host: { type: "string", default: "127.0.0.1" }, open: { type: "boolean", default: false } },
+});
 
 mkdirSync(UPLOADS, { recursive: true });
 const store = new Store(join(APP_HOME, "tutor.db"));
-let runner: AgentRunner = await createRunner(await initialRunner());
+let runner: AgentRunner = plainFailures(await createRunner(await initialRunner()));
 const tutor = new Tutor(store, () => runner);
 /** Problems with a model call in flight; a second click can't start a parallel turn. */
 const busy = new Set<string>();
 
+/**
+ * A failed AI call (a timeout, a login that ran out, a model that's gone) reaches the learner as one
+ * plain sentence with the tool's own reason, instead of a server error; the details go to the log.
+ */
+function plainFailures(tool: AgentRunner): AgentRunner {
+  const label = RUNNER_LABELS[tool.id];
+  return {
+    id: tool.id,
+    readsFiles: tool.readsFiles,
+    available: () => tool.available(),
+    turn: (req) =>
+      tool.turn(req).catch((err: unknown) => {
+        if (err instanceof TutorError) throw err;
+        console.error(err);
+        const reason = failureReason(err);
+        // opencode's free models go silent once their usage limit is reached, and say why only in opencode's own log.
+        const next = tool.id === "opencode" && reason.startsWith("no reply")
+          ? "Its free models stop answering for a while after heavy use, so try again later, or pick another AI tool from the menu."
+          : "Try again, or pick another AI tool from the menu.";
+        throw new TutorError(`${label} didn't answer (${reason}). ${next}`, 502);
+      }),
+  };
+}
+
+/** The tool's own reason, short and without the prefix the runner adds. */
+function failureReason(err: unknown): string {
+  const text = (err instanceof Error ? err.message : String(err)).replace(/^(claude|codex|opencode)(: | exited \S+: )/, "").replace(/\s+/g, " ").trim();
+  const timedOut = /timed out after (\d+) ms/.exec(text);
+  if (timedOut) return `no reply in ${Math.round(Number(timedOut[1]) / 1000)} seconds`;
+  const reason = text.replace(/\.$/, "") || "no reason given";
+  return reason.length > 160 ? `${reason.slice(0, 157)}...` : reason;
+}
+
 async function initialRunner(): Promise<RunnerId> {
   const saved = readRunnerId(store.setting("runner"));
   if (saved) return saved;
+  // The Docker image starts on opencode, the one tool in it that needs no login.
+  const preset = readRunnerId(process.env.PROXIMITY_TUTOR_RUNNER);
+  if (preset) return preset;
   const installed = (await runnerStatuses()).find((s) => s.ok);
   return installed?.id ?? "claude";
 }
@@ -80,7 +123,7 @@ const routes: [string, RegExp, Handler][] = [
     const id = readRunnerId(body.id);
     if (!id) throw new TutorError("Pick one of the AI tools listed.", 400);
     // The new tool takes over only once it's known to work.
-    const next = await createRunner(id);
+    const next = plainFailures(await createRunner(id));
     const status = await next.available();
     if (!status.ok) throw new TutorError(`${id} isn't available: ${status.reason}`, 422);
     runner = next;
@@ -91,6 +134,9 @@ const routes: [string, RegExp, Handler][] = [
     const upload = readUpload(body);
     const text = upload.text.trim() || null;
     if (!text && !upload.file) throw new TutorError("Paste the problems or attach a file.", 400);
+    if (text && text.length > MAX_HOMEWORK_CHARS) {
+      throw new TutorError(`That's more than the tutor can read at once. Paste up to ${MAX_HOMEWORK_CHARS.toLocaleString("en-US")} characters (about ten pages), and add the rest as another homework.`, 413);
+    }
     if (upload.file && !runner.readsFiles) throw new TutorError("This AI model can't read files. Paste the problem text instead.", 422);
     const files = upload.file ? [await saveUpload(upload.file)] : [];
     return { id: await tutor.createAssignment({ text, files }) };
@@ -109,6 +155,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/api\/assignments\/([\w-]+)\/reviews\/([\w-]+)\/start$/, (_, [id, skill]) => exclusive(`review:${id}:${skill}`, () => tutor.startReview(id, skill))],
   ["POST", /^\/api\/assignments\/([\w-]+)\/checks\/([\w-]+)\/start$/, (_, [id, skill]) => exclusive(`check:${id}:${skill}`, () => tutor.startCheck(id, skill))],
   ["GET", /^\/api\/assignments\/([\w-]+)\/summary$/, async (_, [id]) => tutor.summary(id)],
+  ["GET", /^\/api\/assignments\/([\w-]+)\/lessons\/([\w-]+)$/, (_, [id, skill]) => tutor.lesson(id, skill)],
   ["POST", /^\/api\/assignments\/([\w-]+)\/reflection$/, (body, [id]) => exclusive(`reflection:${id}`, () => tutor.reflect(id, requireText(body.text)))],
   ["POST", /^\/api\/problems\/([\w-]+)\/open$/, (_, [id]) => exclusive(id, () => tutor.open(id))],
   ["POST", /^\/api\/problems\/([\w-]+)\/attempt$/, (body, [id]) => exclusive(id, () => tutor.attempt(id, requireText(body.text), readRating(body.confidence)))],
@@ -135,6 +182,7 @@ async function exclusive<T>(problemId: string, work: () => Promise<T>): Promise<
 function requireText(value: unknown): string {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text) throw new TutorError("Write something first.", 400);
+  if (text.length > MAX_ANSWER_CHARS) throw new TutorError(`That's longer than the tutor can read in one step. Keep it under ${MAX_ANSWER_CHARS.toLocaleString("en-US")} characters.`, 413);
   return text;
 }
 
@@ -222,7 +270,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(Number(values.port), "127.0.0.1", () => {
+server.listen(Number(values.port), values.host, () => {
   const url = `http://localhost:${values.port}`;
   console.log(`Proximity Tutor is running at ${url} using ${runner.id}. Press Ctrl+C to stop.`);
   console.log(`Learner data: ${APP_HOME} (AI tools run in ${WORKDIR})`);

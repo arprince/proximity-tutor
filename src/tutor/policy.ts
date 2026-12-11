@@ -48,9 +48,19 @@ export function readSoloLevel(score: unknown): SoloLevel {
 }
 /**
  * How long a learner works, after opening a problem or after each answer, before the next hint
- * opens. Zero: hints are open right away (TA decision, after trying a one-minute wait).
+ * opens. Support fades as skill grows (scaffolding, in the zone of proximal development the tutor
+ * is named for): hints are open right away while a skill is new, and wait a minute once its skill
+ * bar is past halfway, so a learner who can now do more tries on their own first.
  */
-export const HINT_WAIT_MS = 0;
+export interface HintWaits {
+  /** While the skill bar is at or below FADE_ABOVE_PERCENT. */
+  learning: number;
+  /** Once the skill bar is above it. */
+  practiced: number;
+}
+export const HINT_WAITS: HintWaits = { learning: 0, practiced: 60_000 };
+/** The skill bar's percent above which hints wait. */
+export const FADE_ABOVE_PERCENT = 50;
 /** Fresh variants offered in the unassisted transfer check before it closes for now. */
 export const MAX_TRANSFER_TRIES = 3;
 
@@ -116,7 +126,7 @@ export function hintAllowed(state: ProblemState): boolean {
 }
 
 /** A hint opens once `waitMs` has passed since the learner's last answer, or since opening the problem. */
-export function hintAvailable(state: ProblemState, msSinceLastAnswer = 0, waitMs = HINT_WAIT_MS): boolean {
+export function hintAvailable(state: ProblemState, msSinceLastAnswer = 0, waitMs = HINT_WAITS.learning): boolean {
   return hintAllowed(state) && msSinceLastAnswer >= waitMs;
 }
 

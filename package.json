@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
     "test": "node --test test/*.test.ts && vitest run",
     "spike": "node scripts/spike.ts",
-    "compare:opencode": "node scripts/compare-opencode.ts"
+    "compare:opencode": "node scripts/compare-opencode.ts",
+    "check:bad-input": "node --disable-warning=ExperimentalWarning scripts/bad-input.ts"
   },
   "devDependencies": {
     "@fontsource/fira-sans": "5.3.0",

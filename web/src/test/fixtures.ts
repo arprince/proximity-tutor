@@ -2,7 +2,7 @@
 
 import { vi } from "vitest";
 import { api } from "@/api/client";
-import type { AppState, AssignmentSummary, AssignmentView, GoalView, ProblemSummary, ProblemView } from "@/lib/types";
+import type { AppState, AssignmentSummary, AssignmentView, GoalView, LessonView, ProblemSummary, ProblemView } from "@/lib/types";
 
 export const appState = (overrides: Partial<AppState> = {}): AppState => ({
   runner: "claude",
@@ -67,7 +67,7 @@ export const problem = (overrides: Partial<ProblemView> = {}): ProblemView => ({
   phase: "attempt",
   hintLevel: 0,
   maxHints: 3,
-  hintAvailable: true,
+  hint: { status: "open", faded: false },
   revealAvailable: false,
   outcome: "open",
   legacyCheck: "none",
@@ -103,6 +103,16 @@ export const summary = (overrides: Partial<AssignmentSummary> = {}): AssignmentS
   ...overrides,
 });
 
+export const lessonView = (overrides: Partial<LessonView> = {}): LessonView => ({
+  skill: "power",
+  label: "Power rule",
+  sections: [
+    { part: "idea", lines: ["A power of x has a derivative you can write down without a limit."] },
+    { part: "rules", lines: ["\\(\\frac{d}{dx}x^n = nx^{n-1}\\)"] },
+  ],
+  ...overrides,
+});
+
 type Api = typeof api;
 
 /** Stubs the server with one homework open on problem 1. A test overrides whichever replies it cares about. */
@@ -111,6 +121,7 @@ export function stubApi(overrides: Partial<Api> = {}) {
     state: () => Promise.resolve(appState()),
     assignment: () => Promise.resolve(assignment()),
     summary: () => Promise.resolve(summary()),
+    lesson: () => Promise.resolve(lessonView()),
     addHomework: () => Promise.resolve({ id: "a1" }),
     setGoal: () => Promise.resolve(assignment()),
     checkOwnGoal: () => Promise.resolve(summary()),
@@ -126,6 +137,7 @@ export function stubApi(overrides: Partial<Api> = {}) {
   vi.spyOn(api, "state").mockImplementation(replies.state);
   vi.spyOn(api, "assignment").mockImplementation(replies.assignment);
   vi.spyOn(api, "summary").mockImplementation(replies.summary);
+  vi.spyOn(api, "lesson").mockImplementation(replies.lesson);
   vi.spyOn(api, "addHomework").mockImplementation(replies.addHomework);
   vi.spyOn(api, "setGoal").mockImplementation(replies.setGoal);
   vi.spyOn(api, "checkOwnGoal").mockImplementation(replies.checkOwnGoal);

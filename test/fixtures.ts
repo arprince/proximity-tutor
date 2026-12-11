@@ -4,7 +4,7 @@ import type { AgentRunner, Availability, TurnRequest, TurnResult } from "../src/
 import { Store } from "../src/store.ts";
 import type { Plan } from "../src/store.ts";
 import * as moves from "../src/tutor/moves.ts";
-import type { Verdict } from "../src/tutor/policy.ts";
+import type { HintWaits, Verdict } from "../src/tutor/policy.ts";
 import { Tutor } from "../src/tutor/tutor.ts";
 
 /** Narrows a value that must exist at this point in a test; throws instead of using `!`. */
@@ -39,6 +39,16 @@ export const HOMEWORK = {
   ],
 };
 
+/** Lesson notes for the power rule; one line states problem 1's private answer (PLAN's final_answer). */
+export const LESSON = {
+  builds: [],
+  idea: ["A power of x has a derivative you can write down without a limit."],
+  spot: ["The function is x raised to a constant."],
+  rules: ["\\(\\frac{d}{dx}x^n = nx^{n-1}\\)", "The answer is 6x + 2."],
+  pitfalls: ["Forgetting to lower the exponent by one."],
+  transfer: [],
+};
+
 /** Answers each request by its schema, with tutor replies taken from a queue. */
 export class FakeRunner implements AgentRunner {
   readonly id = "claude";
@@ -46,6 +56,7 @@ export class FakeRunner implements AgentRunner {
   calls: TurnRequest[] = [];
   tutorReplies: unknown[] = [];
   extract: unknown = HOMEWORK;
+  lesson: unknown = LESSON;
   twins = 0;
 
   async available(): Promise<Availability> {
@@ -57,6 +68,8 @@ export class FakeRunner implements AgentRunner {
     let data: unknown;
     if (req.schema === moves.EXTRACT_SCHEMA) {
       data = this.extract;
+    } else if (req.schema === moves.LESSON_SCHEMA) {
+      data = this.lesson;
     } else if (req.schema === moves.PLAN_SCHEMA) {
       data = PLAN;
     } else if (req.schema === moves.TWIN_SCHEMA) {
@@ -75,11 +88,11 @@ export const verdict = (step_verdict: Verdict, tutor_message = "Noted.") => ({ t
 export const graded = (score: number, tutor_message = "Noted.", grade: { engaged?: boolean; error?: string | null } = {}) =>
   ({ assessment: "graded", engaged: grade.engaged ?? true, error: grade.error ?? null, score, tutor_message });
 
-export async function setup(extract: unknown = HOMEWORK, hintWaitMs?: number) {
+export async function setup(extract: unknown = HOMEWORK, hintWaits?: HintWaits) {
   const store = new Store(":memory:");
   const runner = new FakeRunner();
   runner.extract = extract;
-  const tutor = new Tutor(store, () => runner, hintWaitMs);
+  const tutor = new Tutor(store, () => runner, hintWaits);
   const assignmentId = await tutor.createAssignment({ text: "HW", files: [] });
   const problems = must(store.assignment(assignmentId)).problems;
   return { store, runner, tutor, problems, problemId: must(problems[0]).id, assignmentId };

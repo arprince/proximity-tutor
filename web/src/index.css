@@ -20,6 +20,18 @@
   --danger: #b3261e;
   /* Red marks a wrong or unfinished answer (TA's choice); the wording stays encouraging. */
   --not-quite: #b3261e;
+  /* Question types, one color each in the order the tutor lists them (lib/type-colors.ts). Checked
+     with the dataviz palette validator: the first three stay apart in every pairing, colorblind
+     included, and all six beside each other, in both modes. Blue, green, red, and gold are left to
+     the meanings above. */
+  --type-1: #0e8fa3;
+  --type-2: #d9601a;
+  --type-3: #7b4fd0;
+  --type-4: #c23f86;
+  --type-5: #8a7400;
+  --type-6: #3d7fd9;
+  /* Outside any marked type, --type falls back to ink. */
+  --type: var(--ink);
   color-scheme: light;
 }
 
@@ -37,9 +49,23 @@
     --rule: #3a4a44;
     --danger: #f2a49d;
     --not-quite: #f2a49d;
+    --type-1: #1c9eb2;
+    --type-2: #e06e26;
+    --type-3: #9077e6;
+    --type-4: #d95e97;
+    --type-5: #9a8b12;
+    --type-6: #5590e6;
     color-scheme: dark;
   }
 }
+
+/* An element marked with a question type takes that type's color as --type. */
+[data-type="1"] { --type: var(--type-1); }
+[data-type="2"] { --type: var(--type-2); }
+[data-type="3"] { --type: var(--type-3); }
+[data-type="4"] { --type: var(--type-4); }
+[data-type="5"] { --type: var(--type-5); }
+[data-type="6"] { --type: var(--type-6); }
 
 /* The names shadcn/ui's components expect, pointed at the palette above. */
 @theme inline {
@@ -83,6 +109,8 @@
 
   --breakpoint-md: 760px;
   --breakpoint-lg: 1060px;
+  /* Wide enough for lesson notes in a column beside the work. */
+  --breakpoint-wide: 1440px;
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -213,12 +241,19 @@
     @apply border-border;
   }
 
+  /* A word too long for its line (a pasted URL, an answer with no spaces) breaks rather than
+     widening the page. Unlike break-word, anywhere also lets flex and grid items shrink to fit. */
   body {
-    @apply min-h-screen bg-paper font-sans text-base text-pencil;
+    @apply min-h-screen bg-paper font-sans text-base wrap-anywhere text-pencil;
     background-image:
       linear-gradient(var(--grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--grid) 1px, transparent 1px);
     background-size: 24px 24px;
+  }
+
+  /* A displayed formula wider than its column scrolls inside itself instead. */
+  .katex-display {
+    @apply overflow-x-auto overflow-y-hidden py-0.5;
   }
 
   :focus-visible {
